@@ -1,0 +1,25 @@
+name: DeepSeek security review
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to review
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: security-report-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: marsiandeployer/deepseek-security-audit-action@933f670e5f9054c088074ceb1148fd0678ed1ae7
+        with:
+          deepseek-api-key: ${{ secrets.DEEPSEEK_API }}
+          pr-number: ${{ github.event.pull_request.number || inputs.pr_number }}
