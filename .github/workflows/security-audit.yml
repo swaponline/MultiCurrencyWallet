@@ -1,0 +1,57 @@
+name: DeepSeek security review
+on:
+  workflow_run:
+    workflows: [DeepSeek PR event]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to review
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  audit:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.path == '.github/workflows/security-pr.yml' &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: security-report-${{ github.event.workflow_run.display_title || format('PR {0}', inputs.pr_number) }}
+      cancel-in-progress: false
+    steps:
+      # Fork runs can have an empty pull_requests array. Treat the run name
+      # only as a hint and verify the source against GitHub's current PR.
+      - name: Match the event to an open PR
+        if: github.event_name == 'workflow_run'
+        id: match
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          set -euo pipefail
+          [[ "$TITLE" =~ ^PR\ ([1-9][0-9]*)$ ]] || exit 1
+          number="${BASH_REMATCH[1]}"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" > "$RUNNER_TEMP/pr.json"
+          matches=$(jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
+            $event[0].workflow_run as $run |
+            .state == "open" and .head.repo.id != null and
+            .head.repo.id == $run.head_repository.id and
+            .head.ref == $run.head_branch and .head.sha == $run.head_sha
+          ' "$RUNNER_TEMP/pr.json")
+          if [[ "$matches" == true ]]; then
+            echo "number=$number" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping a closed, superseded or mismatched PR."
+          fi
+      - uses: marsiandeployer/deepseek-security-audit-action@933f670e5f9054c088074ceb1148fd0678ed1ae7
+        if: github.event_name == 'workflow_dispatch' || steps.match.outputs.number
+        with:
+          deepseek-api-key: ${{ secrets.DEEPSEEK_API }}
+          pr-number: ${{ steps.match.outputs.number || inputs.pr_number }}
