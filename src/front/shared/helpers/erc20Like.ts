@@ -2,8 +2,9 @@ import Web3 from 'web3'
 import config from 'app-config'
 import TokenAbi from 'human-standard-token-abi'
 import { BigNumber } from 'bignumber.js'
+import { feeInNativeUnits } from 'common/domain/evmFees'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
-import ethLikeHelper from 'common/helpers/ethLikeHelper'
+import ethLikeHelper from 'helpers/ethLikeHelper'
 import utils from 'common/utils'
 import { feedback, metamask } from 'helpers'
 import getCoinInfo from 'common/coins/getCoinInfo'
@@ -57,10 +58,7 @@ class erc20LikeHelper {
         : method
     const defaultGasLimit = this.defaultParams.limit[methodForLimit]
 
-    return new BigNumber(defaultGasLimit)
-      .multipliedBy(gasPrice)
-      .multipliedBy(1e-18)
-      .toNumber()
+    return feeInNativeUnits(defaultGasLimit, gasPrice)
   }
 
   estimateGasPrice = async (): Promise<number> => {
