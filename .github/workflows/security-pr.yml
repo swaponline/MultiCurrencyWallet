@@ -1,0 +1,11 @@
+name: DeepSeek PR event
+run-name: PR ${{ github.event.number }}
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "PR event received"
