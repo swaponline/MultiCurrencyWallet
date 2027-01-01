@@ -1,3 +1,4 @@
+import { createPairParser } from 'common/domain/market'
 import BigNumber from 'bignumber.js'
 
 import {
@@ -21,41 +22,9 @@ const isBid = (type) => (type === PAIR_TYPES.BID)
 const filteredDecimals = ({ amount, currency }) =>
   new BigNumber(amount).decimalPlaces(TOKEN_DECIMALS[currency] || TOKEN_DECIMALS.default).toString()
 
-const parseTicker = (order) => {
-  const { buyCurrency: buy, sellCurrency: sell } = order
-
-  const BS = `${buy}-${sell}`.toUpperCase() // buys ETH, sells BTC, BID
-  const SB = `${sell}-${buy}`.toUpperCase() // sells ETH = ASK
-
-  if (TRADE_TICKERS.includes(BS)) return { ticker: BS, type: PAIR_BID }
-  if (TRADE_TICKERS.includes(SB)) return { ticker: SB, type: PAIR_ASK }
-
-  throw new Error(`ParseTickerError: No such tickers: ${BS},${SB}`)
-}
-//@ToDo move to outside
-const parsePair = (str) => {
-  if (!str) throw new Error(`Empty string: ${str}`)
-  if (typeof str !== 'string') throw new Error(`ParseTickerError: Not a string: ${str}`)
-
-  const tokens = str.split('-')
-  if (tokens.length !== 2) throw new Error(`ParseTickerError: Wrong tokens: ${str}`)
-
-  if (TRADE_TICKERS.includes(str)) {
-    str = str
-  } else {
-    str = tokens.reverse().join('-')
-  }
-
-  if (!TRADE_TICKERS.includes(str)) throw new Error(`ParseTickerError: Ticker not found: ${str}`)
-
-  const MAIN = tokens[0].toUpperCase()
-  const BASE = tokens[1].toUpperCase()
-
-  return {
-    MAIN,
-    BASE,
-  }
-}
+const { parseTicker, parsePair } = createPairParser(TRADE_TICKERS, message => {
+  throw new Error(message)
+})
 
 export default class Pair {
   price: BigNumber
@@ -78,31 +47,7 @@ export default class Pair {
     this.type = type === PAIR_TYPES.BID ? PAIR_TYPES.BID : PAIR_TYPES.ASK
   }
 
-  /*
-  * 10 ETH -> 1 BTC
-  *
-  * ticker: ETH-BTC
-  *
-  * So we are on ETH market, thus:
-  *   - ASK orders are SELL ETH (for BTC),
-  *   - BID orders are BUY ETH (for BTC)
-  *
-  * This order is SELLING ETH, to it's ASK
-  * type: BID = true, ASK = false
-  *
-  * Price is also calculated in BTC, while amount in ETH
-  * price: 0.1
-  * amount: 10
-  *
-  *
-  * So, for type = ASK
-  *
-  * buyCurrency: BTC = base
-  * sellCurrency: ETH = main
-  * buyAmount: 1 BTC = (0.1 BTC/ETH) * 10 ETH = price * amount
-  * sellAmount: 10 ETH = 10 ETH = amount
-  *
-  */
+  // The bot quotes an amount of BASE and derives MAIN by dividing by price.
   toOrder() {
     const { ticker, type, price, amount } = this
 
