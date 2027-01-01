@@ -1,13 +1,10 @@
 import apiLooper from '../apiLooper'
 import { BigNumber } from 'bignumber.js'
 import * as bitcoin from 'bitcoinjs-lib'
-import typeforce from 'swap.app/util/typeforce'
+import { isLegacyUtxoAddress } from 'common/domain/address'
 import constants from 'common/helpers/constants'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
-
-// Use front API config
-import { default as TESTNET } from '../../../front/config/testnet/api'
-import { default as MAINNET } from '../../../front/config/mainnet/api'
+import { getUtxoApi } from 'common/coins/utxoApi'
 
 
 const DUST = 546
@@ -15,9 +12,7 @@ const DUST = 546
 const getBitpay = (network) => {
   return {
     name: `apiBitpay`,
-    servers: (network === `MAINNET`)
-      ? MAINNET.bitpay
-      : TESTNET.bitpay
+    servers: getUtxoApi(network).bitpay
   }
 }
 
@@ -29,9 +24,7 @@ const getCore = () => {
 const getBlockcypher = (network) => {
   return {
     name: `apiBlockcypher`,
-    servers: (network === `MAINNET`)
-      ? MAINNET.blockcypher
-      : TESTNET.blockcypher
+    servers: getUtxoApi(network).blockcypher
   }
 }
 
@@ -639,7 +632,7 @@ const getTransactionBitcore = (options) => {
 
     const type = (ownType) || 'btc'
     // @ts-ignore
-    if (!typeforce.isCoinAddress.BTC(address)) {
+    if (!isLegacyUtxoAddress(address)) {
       resolve([])
     }
 

@@ -1,4 +1,4 @@
-import { BASE_TOKEN_CURRENCY } from 'swap.app/constants/COINS'
+import { BASE_TOKEN_CURRENCY } from './baseTokenCurrency'
 
 const getCoinInfo = (coin) => {
   coin = `${coin}`.toUpperCase()

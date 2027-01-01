@@ -1,0 +1,16 @@
+export const BASE_TOKEN_CURRENCY = Object.freeze({
+  ETH: 'ETH',
+  BNB: 'BNB',
+  MATIC: 'MATIC',
+  XDAI: 'XDAI',
+  FTM: 'FTM',
+  AVAX: 'AVAX',
+  MOVR: 'MOVR',
+  ONE: 'ONE',
+  AME: 'AME',
+  AURETH: 'AURETH',
+  PHI_V1: 'PHI_V1',
+  PHI: 'PHI',
+  FKW: 'FKW',
+  PHPX: 'PHPX',
+})

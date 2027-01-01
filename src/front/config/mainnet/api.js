@@ -1,3 +1,5 @@
+import { mainnet } from '../../../common/coins/utxoApi'
+
 export default {
   zeroxEthereum: 'https://api.0x.org',
   zeroxBsc: 'https://bsc.api.0x.org',
@@ -9,16 +11,9 @@ export default {
   limitOrders: 'https://limit-orders.1inch.exchange/v1.0',
   horizon: 'https://horizon.stellar.org',
   blocktrail: 'https://api.blocktrail.com/v1/BTC',
-  bitpay: [
-    'https://api.bitcore.io/api/BTC/mainnet',
-    //'https://insight.bitpay.com/api',
-    //'https://invoices.swaponline.site/proxybitpay',
-  ],
+  ...mainnet,
   ghostscan: 'https://ghostscan.io/ghost-insight-api',
   nextscan: 'https://explore.next.exchange/#',
-  nextExplorer: 'https://next.swaponline.io/mainnet',
-  nextExplorerCustom: 'https://next.swaponline.io/mainnet',
-  blockcypher: 'https://api.blockcypher.com/v1/btc/main',
   etherscan: 'https://api.etherscan.io/v2/api?chainid=1',
   etherscanInvoices: 'https://invoices.onout.org/proxyetherscan',
   etherscan_ApiKey: 'GK6YHJ5NMEF67R4FTRNQS2EK3HRBP5VVHW',
