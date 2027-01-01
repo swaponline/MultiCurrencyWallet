@@ -1,0 +1,21 @@
+name: DeepSeek review smoke test
+on:
+  pull_request:
+    branches: [feat/deepseek-security-review]
+    types: [opened]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    if: >-
+      github.actor == 'marsiandeployer' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'test-deepseek-review-5342'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: marsiandeployer/deepseek-security-audit-action@933f670e5f9054c088074ceb1148fd0678ed1ae7
+        with:
+          deepseek-api-key: ${{ secrets.DEEPSEEK_API }}
+          pr-number: ${{ github.event.pull_request.number }}
