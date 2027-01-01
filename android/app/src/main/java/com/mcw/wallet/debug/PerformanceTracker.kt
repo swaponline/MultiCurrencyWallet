@@ -1,7 +1,8 @@
 package com.mcw.wallet.debug
 
-import android.os.SystemClock
 import java.util.concurrent.ConcurrentLinkedDeque
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Lightweight performance tracker.
@@ -29,7 +30,7 @@ object PerformanceTracker {
 
     data class Token(
         val operation: String,
-        val startElapsed: Long = SystemClock.elapsedRealtime(),
+        val start: TimeMark = TimeSource.Monotonic.markNow(),
     )
 
     /** Start timing an operation. Returns a token to pass to [end]. */
@@ -37,7 +38,7 @@ object PerformanceTracker {
 
     /** End timing and record the result. */
     fun end(token: Token, success: Boolean = true, meta: String? = null) {
-        val durationMs = SystemClock.elapsedRealtime() - token.startElapsed
+        val durationMs = token.start.elapsedNow().inWholeMilliseconds
         record(token.operation, durationMs, success, meta)
     }
 
