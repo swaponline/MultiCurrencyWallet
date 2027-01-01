@@ -2,7 +2,7 @@ import { withRouter } from 'react-router-dom'
 import { Component } from 'react'
 import { FormattedMessage } from 'react-intl'
 import actions from 'redux/actions'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import {
   links,
   localStorage,
@@ -103,7 +103,7 @@ class Transaction extends Component<any, any> {
     let error = null
 
     try {
-      if (erc20Like.isToken({ name: currency })) {
+      if (isConfiguredToken({ name: currency })) {
         const tokenStandard = COIN_DATA[currency.toUpperCase()].standard.toLowerCase()
         infoTx = await actions[tokenStandard].fetchTokenTxInfo(ticker, txHash)
       } else {

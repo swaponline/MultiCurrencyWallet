@@ -13,7 +13,6 @@ const layers = {
 
 // Existing browser adapters. Remove each entry when its consumers move to front.
 const legacy = {
-  'common/erc20Like/index.ts': ['app-config', 'helpers', 'helpers/constants/TOKEN_STANDARDS', 'swap.app/constants/COINS'],
   'common/helpers/ethLikeHelper.ts': ['app-config', 'helpers'],
 }
 

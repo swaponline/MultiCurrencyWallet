@@ -26,7 +26,7 @@ import helpers, {
   routing,
 } from 'helpers'
 import btcUtils from 'common/utils/coin/btc'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 import ethLikeHelper from 'common/helpers/ethLikeHelper'
 import Modal from 'components/modal/Modal/Modal'
 import FieldLabel from 'components/forms/FieldLabel/FieldLabel'

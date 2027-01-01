@@ -13,7 +13,7 @@ import Tooltip from 'components/ui/Tooltip/Tooltip'
 import getCurrencyKey from 'helpers/getCurrencyKey'
 import Address from 'components/ui/Address/Address'
 import { AddressFormat } from 'domain/address'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 
 @cssModules(styles, { allowMultiple: true })
 export default class Row extends PureComponent<any, any> {
@@ -180,7 +180,7 @@ export default class Row extends PureComponent<any, any> {
       hash,
     } = params
 
-    if (erc20Like.isToken({ name })) {
+    if (isConfiguredToken({ name })) {
       // react router doesn't rewrite url
       // it fix problem with token transaction info url
       if (location.pathname.includes(tokenPart)) {

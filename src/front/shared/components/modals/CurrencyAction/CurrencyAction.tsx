@@ -3,7 +3,7 @@ import { connect } from 'redaction'
 import cx from 'classnames'
 
 import cssModules from 'react-css-modules'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 import styles from './CurrencyAction.scss'
 import { constants } from 'helpers'
 

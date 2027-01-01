@@ -214,7 +214,7 @@ if you're adding an evm chain
 - `src/common/helpers/constants/AVAILABLE_EVM_NETWORKS.ts`
 
 if you're adding a new token standard
-- new instance in `common/erc20Like`
+- new instance in `src/front/shared/helpers/erc20Like.ts`
 
 --------------------------------------------
 
