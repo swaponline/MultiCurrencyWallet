@@ -26,6 +26,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Check WordPress PHP syntax
+        run: npm run check:wordpress
       - name: npm install
         uses: bahmutov/npm-install@v1
         with:
