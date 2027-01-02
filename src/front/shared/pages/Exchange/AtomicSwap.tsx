@@ -131,7 +131,16 @@ type ExchangeState = {
 
 const isWidgetBuild = config && config.isWidget
 const isChromeExtention = config && config.dir === 'chrome-extension/application'
-const bannedPeers = {} // rejected swap peers
+// A decline or timeout makes the peer a last resort for three minutes.
+const deferredUntil = new Map<string, number>()
+
+function deferPeer(peer: string) {
+  const now = Math.floor(Date.now() / 1000)
+  deferredUntil.forEach((until, id) => {
+    if (until <= now) deferredUntil.delete(id)
+  })
+  deferredUntil.set(peer, now + 180)
+}
 
 @connect(
   ({
@@ -1080,11 +1089,10 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     this.setState(() => ({ isWaitForPeerAnswer: true }))
 
-    // wait until not skip and ban peer
     const requestTimeoutSec = config && config.isWidgetBuild ? 60 : 30
 
     const requestTimeout = setTimeout(() => {
-      this.banPeer(peer)
+      deferPeer(peer)
       this.getLinkToDeclineSwap()
       this.setDeclinedOffer()
     }, requestTimeoutSec * 1000)
@@ -1098,7 +1106,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
           isWaitForPeerAnswer: false,
         }))
       } else {
-        this.banPeer(peer)
+        deferPeer(peer)
         this.getLinkToDeclineSwap()
         this.setDeclinedOffer()
       }
@@ -1216,10 +1224,11 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       return
     }
 
+    const now = Math.floor(Date.now() / 1000)
     const { match, maxSell, maxReceive, maxBuy } = selectOffer(
       filteredOrders,
       haveAmount,
-      peer => this.isPeerBanned(peer)
+      peer => (deferredUntil.get(peer) || 0) > now ? 'deferred' : 'normal'
     )
 
     if (match) {
@@ -1231,18 +1240,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     if (!this.setAmountOnState(maxSell, maxReceive, maxBuy)) {
       this.setNoOfferState()
     }
-  }
-
-  isPeerBanned(peerID) {
-    if (bannedPeers[peerID] && bannedPeers[peerID] > Math.floor(new Date().getTime() / 1000)) {
-      return true
-    }
-    return false
-  }
-
-  banPeer(peerID) {
-    const bannedPeersTimeout = 180 // 3 mins
-    bannedPeers[peerID] = Math.floor(new Date().getTime() / 1000) + bannedPeersTimeout
   }
 
   handleSetGetValue = ({ value }) => this.selectCurrency('get', value)

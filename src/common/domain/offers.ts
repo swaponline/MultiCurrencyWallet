@@ -7,12 +7,20 @@ export type Offer = {
   sellAmount: BigNumber
 }
 
+export type PeerPriority = 'normal' | 'deferred' | 'excluded'
+
 type Match = { goodRate: BigNumber, orderId: string, peer: string }
 
-export function selectOffer(orders: readonly Offer[], haveAmount: BigNumber.Value, isBanned: (peer: string) => boolean) {
+export function selectOffer(
+  orders: readonly Offer[],
+  haveAmount: BigNumber.Value,
+  priorityOf: (peer: string) => PeerPriority
+) {
   const requested = new BigNumber(haveAmount)
   const quotes = orders
-    .map(order => ({ order, rate: order.buyAmount.dividedBy(order.sellAmount) }))
+    .map(order => ({ order, priority: priorityOf(order.owner.peer) }))
+    .filter(({ priority }) => priority !== 'excluded')
+    .map(quote => ({ ...quote, rate: quote.order.buyAmount.dividedBy(quote.order.sellAmount) }))
     .sort((a, b) => Number(b.rate) - Number(a.rate))
 
   let maxSell = new BigNumber(0)
@@ -20,12 +28,11 @@ export function selectOffer(orders: readonly Offer[], haveAmount: BigNumber.Valu
   let maxReceive = new BigNumber(0)
   let match: Match | undefined
 
-  // Prefer available peers. As in the exchange UI, retry deferred peers only
-  // if none of the available offers can fill the request.
-  for (const deferred of [false, true]) {
-    for (const { order, rate } of quotes) {
+  // A recent decline lowers priority. Excluded peers never contribute to liquidity or matches.
+  for (const tier of ['normal', 'deferred'] as const) {
+    for (const { order, rate, priority } of quotes) {
+      if (priority !== tier) continue
       const peer = order.owner.peer
-      if (isBanned(peer) !== deferred) continue
       if (maxSell.lte(order.sellAmount)) maxSell = order.sellAmount
       if (maxBuy.lte(order.buyAmount)) maxBuy = order.buyAmount
       if (!requested.lte(order.buyAmount)) continue
