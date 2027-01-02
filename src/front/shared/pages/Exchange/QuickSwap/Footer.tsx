@@ -19,6 +19,7 @@ import ReviewSwapModal from './ReviewSwapModal'
 
 
 type FooterProps = {
+  approvalTarget?: string
   history: any
   parentState: ComponentState
   insufficientBalanceA: boolean
@@ -45,6 +46,7 @@ type FooterProps = {
 
 function Footer(props: FooterProps) {
   const {
+    approvalTarget,
     history,
     parentState,
     isSourceMode,
@@ -101,14 +103,8 @@ function Footer(props: FooterProps) {
   }
 
   const approve = async (direction) => {
-    let spender: `0x${number}` = isSourceMode
-      ? LIQUIDITY_SOURCE_DATA[network.networkVersion]?.router
-      : externalConfig.swapContract[SWAP_API[network.networkVersion].spender]
+    if (!approvalTarget) return reportError(new Error('Missing approval target'))
 
-    if (useUniSwapV3 && hasUniSwapV3) {
-      spender = externalConfig?.UNISWAP_V3_CONTRACTS[network.networkVersion]?.router
-    }
-    
     let wallet = fromWallet
     let amount = spendedAmount
 
@@ -121,7 +117,7 @@ function Footer(props: FooterProps) {
 
     try {
       const transactionHash = await actions[wallet.standard].approve({
-        to: spender,
+        to: approvalTarget,
         name: wallet.tokenKey,
         amount,
       })
