@@ -1,10 +1,52 @@
+import { AddressType } from './address'
+
+type WalletIdentity = {
+  currency?: string
+  address?: string
+  blockchain?: string
+  tokenKey?: string
+  isConnected?: boolean
+  isMetamask?: boolean
+}
+
+export type WalletQuery = {
+  currency?: string
+  address?: string
+  addressType?: string
+  connected?: boolean
+  blockchain?: string
+}
+
 export function sameAddress(a?: string, b?: string) {
   if (!a || !b) return false
   // EVM checksums may differ in case. A UTXO address must match exactly.
   return a === b || (/^0x[0-9a-f]{40}$/i.test(a) && a.toLowerCase() === b.toLowerCase())
 }
 
+export function selectWallet<T extends WalletIdentity>(wallets: readonly T[], query: WalletQuery): T | false {
+  const { address, connected, addressType } = query
+  const currency = query.currency?.toLowerCase()
+  if (!currency) return false
+  const token = /^\{([^{}]+)\}([^{}]+)$/.exec(currency)
+  const chain = query.blockchain?.toLowerCase()
+  if (token && chain && token[1] !== chain) return false
+  const symbol = token ? token[2] : currency
+  const network = token ? token[1] : chain
+  return wallets.find(wallet => {
+    if (wallet.currency?.toLowerCase() !== symbol) return false
+    if (network && (wallet.blockchain?.toLowerCase() !== network ||
+        wallet.tokenKey?.toLowerCase() !== '{' + network + '}' + symbol)) return false
+    if (wallet.isMetamask && !wallet.isConnected) return false
+    if (address !== undefined && !sameAddress(address, wallet.address)) return false
+    if (connected !== undefined && !!wallet.isConnected !== connected) return false
+    const origin = wallet.isMetamask ? AddressType.Metamask : AddressType.Internal
+    return addressType === undefined || addressType === origin
+  }) || false
+}
+
 type PaymentWallet = {
+  blockchain?: string
+  isConnected?: boolean
   address?: string
   currency?: string
   contractAddress?: string
@@ -20,6 +62,7 @@ export function samePaymentWallet(selected: PaymentWallet, current: PaymentWalle
   return !!selected.currency && selected.currency === current.currency &&
     sameAddress(selected.address, current.address) &&
     selected.tokenKey === current.tokenKey && selected.standard === current.standard &&
+    selected.blockchain === current.blockchain && !!selected.isConnected === !!current.isConnected &&
     selected.decimals === current.decimals && !!selected.isToken === !!current.isToken &&
     !!selected.isMetamask === !!current.isMetamask &&
     (selected.contractAddress === current.contractAddress ||

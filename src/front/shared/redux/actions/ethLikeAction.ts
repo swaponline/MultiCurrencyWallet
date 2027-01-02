@@ -1,4 +1,5 @@
 import Web3 from 'web3'
+import { sameAddress } from 'common/domain/walletSelection'
 import { BigNumber } from 'bignumber.js'
 import { getState } from 'redux/core'
 import actions from 'redux/actions'
@@ -394,6 +395,18 @@ class EthLikeAction {
     || (typeof limit === 'string' && limit.match(/^0x[0-9a-f]+$/i))
   )
 
+  private requireSender(address: string, requested?: string) {
+    const connected = metamask.isConnected()
+    const active = connected ? metamask.getAddress() : getState().user[this.tickerKey + 'Data']?.address
+    const wallet = actions.core.getWallet({ currency: this.ticker, address, connected })
+    if (!wallet || !!wallet.isMetamask !== connected || !sameAddress(wallet.address, address) ||
+        !sameAddress(address, active) || (requested !== undefined && !sameAddress(address, requested)) ||
+        (connected && !metamask.isAvailableNetworkByCurrency(this.ticker))) {
+      throw new Error('Sender or network changed')
+    }
+    return wallet
+  }
+
   send = async (params): Promise<{ transactionHash: string } | number | Error> => {
     const {
       to,
@@ -447,13 +460,9 @@ class EthLikeAction {
       return new BigNumber(txData.gas).multipliedBy(txData.gasPrice).toNumber()
     }
 
-    const privateKey = this.getPrivateKeyByAddress(ownerAddress)
-    const walletData = actions.core.getWallet({
-      address: ownerAddress,
-      currency: this.ticker,
-    })
-
-    if (!walletData?.isMetamask) {
+    const walletData = this.requireSender(ownerAddress, params.from)
+    if (!walletData.isMetamask) {
+      const privateKey = this.getPrivateKeyByAddress(ownerAddress)
       const signedData = await Web3.eth.accounts.signTransaction(txData, privateKey)
 
       txData = signedData.rawTransaction
@@ -548,12 +557,11 @@ class EthLikeAction {
 
     let sendMethod = Web3.eth.sendTransaction
 
-    const walletData = actions.core.getWallet({
-      address: ownerAddress,
-      currency: this.ticker,
-    })
-
-    if (!walletData?.isMetamask) {
+    const walletData = this.requireSender(ownerAddress, data.from)
+    if (data.chainId !== undefined && Number(data.chainId) !== Number(this.chainId)) {
+      throw new Error('Wrong transaction network')
+    }
+    if (!walletData.isMetamask) {
       const privateKey = this.getPrivateKeyByAddress(ownerAddress)
       const signedData = await Web3.eth.accounts.signTransaction(data, privateKey)
 

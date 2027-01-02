@@ -28,13 +28,23 @@ import metamask from 'helpers/metamask'
 import { Button } from 'components/controls'
 
 import { AddressType, AddressFormat } from 'domain/address'
+import { sameAddress, samePaymentWallet } from 'common/domain/walletSelection'
+import { createLatestRead } from 'common/helpers/latestRead'
+import getCoinInfo from 'common/coins/getCoinInfo'
 import Address from 'components/ui/Address/Address'
+
+const emptyWallets = {
+  utxoWallet: null, utxoBalance: 0,
+  evmCoinWallet: null, ethBalance: 0,
+  tokenWallet: null, tokenBalance: 0,
+}
 
 @CSSModules(styles, { allowMultiple: true })
 class MarketmakerSettings extends Component<any, any> {
-  _mounted = true
-  _handleSwapAttachedHandle = null
-  _handleSwapEnterStep = null
+  _mounted = false
+  private readonly balances = createLatestRead()
+  private stopInit?: () => void
+  private stopEvents?: () => void
   _metamaskEnabled = false
 
   constructor(props) {
@@ -53,23 +63,14 @@ class MarketmakerSettings extends Component<any, any> {
     const mnemonicSaved = (mnemonic === `-`)
     const isWalletCreated = localStorage.getItem(constants.localStorage.isWalletCreate)
 
-    this._handleSwapAttachedHandle = this.onSwapAttachedHandle.bind(this)
-    this._handleSwapEnterStep = this.onSwapEnterStep.bind(this)
-
-
     this.state = {
       swapsIds: [],
       swapsByIds: {},
       marketToken,
       utxoCoin,
-      utxoWallet: null,
-      utxoBalance: 0,
-      tokenWallet: null,
-      tokenBalance: 0,
-      ethBalance: 0,
+      ...emptyWallets,
       isBalanceFetching: true,
       isWalletCreated,
-      isFirstFetchin: true,
       isMarketEnabled: false,
       isEthBalanceOk: false,
       isUtxoBalanceOk: false,
@@ -109,73 +110,47 @@ class MarketmakerSettings extends Component<any, any> {
     }
   }
 
+  private getInternalWallets() {
+    if (metamask.isConnected()) return null
+    const { marketToken, utxoCoin } = this.state
+    const get = (currency: string) => actions.core.getWallet({ currency, addressType: AddressType.Internal }) || null
+    const utxoWallet = get(utxoCoin)
+    const tokenWallet = get(marketToken)
+    if (!utxoWallet?.address || !tokenWallet?.address || !tokenWallet.isToken || !tokenWallet.blockchain ||
+        !['btc', 'ghost', 'next'].includes(utxoCoin.toLowerCase()) ||
+        tokenWallet.tokenKey?.toLowerCase() !== marketToken.toLowerCase()) return null
+
+    const evmCoinWallet = get(tokenWallet.blockchain)
+    if (!evmCoinWallet || evmCoinWallet.currency?.toLowerCase() !== tokenWallet.blockchain.toLowerCase() ||
+        !sameAddress(evmCoinWallet.address, tokenWallet.address)) return null
+    return { utxoWallet, tokenWallet, evmCoinWallet }
+  }
+
+  private isCurrentSelection(selection) {
+    const current = this.getInternalWallets()
+    return current && selection.utxoWallet && selection.tokenWallet && selection.evmCoinWallet &&
+      samePaymentWallet(selection.utxoWallet, current.utxoWallet) &&
+      samePaymentWallet(selection.tokenWallet, current.tokenWallet) &&
+      samePaymentWallet(selection.evmCoinWallet, current.evmCoinWallet)
+  }
+
   fetchWalletsWithBalances() {
-    const {
-      marketToken,
-      utxoCoin,
-      isBalanceFetching,
-      isFirstFetchin,
-    } = this.state
-
-    if (!this._mounted) return
-
-    if (isBalanceFetching && !isFirstFetchin) {
-      // Если в данный момент идет запрос баланса. ничего не делаем
-      // вызываем функуцию повторно через несколько секунд
-      // такое может произойти, если пользователь меняет быстро код токена в адресной строке
-      // может быть запушен процес запроса баланса для предыдущего токена из адресной строки
-      return setTimeout(() => {
-        this.fetchWalletsWithBalances()
-      }, 2000)
-    }
-    this.setState({
-      isBalanceFetching: true,
-      isFirstFetchin: false,
+    if (!this._mounted || !this.state.mnemonicSaved) return
+    this.setState({ ...emptyWallets, isBalanceFetching: true })
+    return this.balances.run(async current => {
+      const wallets = this.getInternalWallets()
+      if (!wallets) throw new Error('Missing internal market wallet')
+      const [utxoBalance, ethBalance, tokenBalance] = await Promise.all([
+        actions.core.readWalletBalance(wallets.utxoWallet),
+        actions.core.readWalletBalance(wallets.evmCoinWallet),
+        actions.core.readWalletBalance(wallets.tokenWallet),
+      ])
+      if (!current() || !this.isCurrentSelection(wallets)) throw new Error('Wallet changed')
+      return { ...wallets, utxoBalance, ethBalance, tokenBalance }
+    }, snapshot => {
+      this.setState({ ...snapshot, isBalanceFetching: false })
     }, () => {
-      const utxoWallet = actions.core.getWallet({ currency: utxoCoin })
-
-      const tokenWallet = actions.core.getWallet({
-        currency: marketToken,
-        connected: true,
-        addressType: AddressType.Metamask
-      })
-      if (!tokenWallet) {
-        this.setState({
-          isBalanceFetching: false,
-        }, () => {
-          return setTimeout(() => {
-            this.fetchWalletsWithBalances()
-          }, 2000)
-        })
-        return
-      }
-
-      const evmCoinWallet = actions.core.getWallet({
-        currency: tokenWallet.blockchain,
-        connected: true,
-        addressType: AddressType.Metamask
-      })
-
-      this.setState({
-        utxoWallet,
-        evmCoinWallet,
-        tokenWallet,
-      }, async () => {
-        const utxoBalance = await actions.core.fetchWalletBalance(utxoWallet)
-        const ethBalance = await actions.core.fetchWalletBalance(evmCoinWallet)
-        const tokenBalance = await actions.core.fetchWalletBalance(tokenWallet)
-
-        // Запрос баланса асинхронный. За это время пользователь мог уже перейти на другую страницу
-        // Обновляем стейт только если мы находимся в этом компоненте
-        if (this._mounted) {
-          this.setState({
-            utxoBalance,
-            ethBalance,
-            tokenBalance,
-            isBalanceFetching: false
-          })
-        }
-      })
+      this.setState({ ...emptyWallets, isBalanceFetching: false })
     })
   }
 
@@ -199,38 +174,19 @@ class MarketmakerSettings extends Component<any, any> {
     } = this.props
     const { mnemonicSaved } = this.state
 
-    if (
-      mnemonicSaved &&
-      prevMarketToken.toLowerCase() !== marketToken.toLowerCase()
-    ) {
-      this.setState({
-        marketToken,
-        tokenBalance: 0,
-        tokenWallet: null,
-      }, () => {
-        this.fetchWalletsWithBalances()
-      })
-    }
-    if (
-      mnemonicSaved &&
-      prevUtxoCoin.toLowerCase() !== utxoCoin.toLowerCase()
-    ) {
-      this.setState({
-        utxoCoin,
-        utxoBalance: 0,
-        utxoWallet: null,
-      }, () => {
-        this.fetchWalletsWithBalances()
-      })
+    if (prevMarketToken.toLowerCase() !== marketToken.toLowerCase() ||
+        prevUtxoCoin.toLowerCase() !== utxoCoin.toLowerCase()) {
+      this.balances.cancel()
+      this.setState({ ...emptyWallets, marketToken, utxoCoin, isBalanceFetching: mnemonicSaved },
+        () => this.fetchWalletsWithBalances())
     }
   }
 
-  async componentDidMount() {
-    const { mnemonicSaved } = this.state
-
-    SwapApp.onInit(() => {
-      //@ts-ignore: strictNullChecks
-      let isMarketEnabled = (SwapApp.shared().services.orders.getMyOrders().length > 0)
+  componentDidMount() {
+    this._mounted = true
+    this.stopInit = SwapApp.onInit(app => {
+      if (!this._mounted) return
+      let isMarketEnabled = !!app.services.orders?.getMyOrders().length
 
       if (isMarketEnabled && metamask.isConnected()) {
         isMarketEnabled = false
@@ -246,35 +202,25 @@ class MarketmakerSettings extends Component<any, any> {
         feedback.marketmaking.disabled('User connected to external wallet')
       }
 
-      const swapsIds = []
-      const swapsByIds = {}
-
       this.fetchWalletsWithBalances()
-      //@ts-ignore: strictNullChecks
-      const lsSwapId = JSON.parse(localStorage.getItem('swapId'))
-
-      if (!(lsSwapId === null || lsSwapId.length === 0)) {
-        const swapsCore = lsSwapId.map((id) => {
-          try {
-            return new Swap(id, SwapApp.shared())
-          } catch (e) {}
-        })
+      this.restoreSwaps(app)
+      const swapsIds: string[] = []
+      const swapsByIds = {}
+      for (const swap of app.getAttachedSwaps()) {
+        if (!swap?.flow) continue
+        const status = this.extractSwapStatus(swap)
+        swapsIds.push(status.id)
+        swapsByIds[status.id] = status
       }
 
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().attachedSwaps.items.forEach((swap) => {
-        if (swap && swap.flow) {
-          const swapState = this.extractSwapStatus(swap)
-          //@ts-ignore: strictNullChecks
-          swapsIds.push(swapState.id)
-          swapsByIds[swapState.id] = swapState
-        }
-      })
-
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().on('swap attached', this._handleSwapAttachedHandle)
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().on('swap enter step', this._handleSwapEnterStep)
+      const attached = this.onSwapAttachedHandle.bind(this)
+      const entered = this.onSwapEnterStep.bind(this)
+      app.on('swap attached', attached)
+      app.on('swap enter step', entered)
+      this.stopEvents = () => {
+        app.off('swap attached', attached)
+        app.off('swap enter step', entered)
+      }
 
       this.setState({
         swapsIds,
@@ -285,53 +231,44 @@ class MarketmakerSettings extends Component<any, any> {
     feedback.marketmaking.enteredSettings()
   }
 
-  onSwapEnterStep(data) {
-    if (!this._mounted) return
+  private restoreSwaps(app: SwapApp) {
+    let ids: unknown
+    try {
+      ids = JSON.parse(localStorage.getItem('swapId') || '[]')
+    } catch {
+      return
+    }
+    if (!Array.isArray(ids)) return
+    for (const id of ids) {
+      if (typeof id !== 'string' || !id) continue
+      try {
+        new Swap(id, app)
+      } catch {
+        // A stale local id should not hide the rest of the history.
+      }
+    }
+  }
 
-    const { swap } = data
-    const swapState = this.extractSwapStatus(swap)
-    const {
-      swapsByIds,
-    } = this.state
-    swapsByIds[swapState.id] = swapState
-    this.setState({
-      swapsByIds,
+  onSwapEnterStep({ swap }) {
+    if (!this._mounted || !swap?.flow) return
+    const status = this.extractSwapStatus(swap)
+    this.setState(({ swapsByIds }) => ({ swapsByIds: { ...swapsByIds, [status.id]: status } }))
+  }
+
+  onSwapAttachedHandle({ swap }) {
+    if (!this._mounted || !swap?.flow) return
+    const status = this.extractSwapStatus(swap)
+    this.setState(({ swapsIds, swapsByIds }) => swapsIds.includes(status.id) ? null : {
+      swapsIds: [...swapsIds, status.id],
+      swapsByIds: { ...swapsByIds, [status.id]: status },
     })
   }
 
-  onSwapAttachedHandle(data) {
-    if (!this._mounted) return
-    const {
-      swap,
-    } = data
-
-    const {
-      swapsIds,
-      swapsByIds,
-    } = this.state
-
-    if (!swapsByIds[swap.id]) {
-      const swapState = this.extractSwapStatus(swap)
-      swapsIds.push(swapState.id)
-      swapsByIds[swapState.id] = swapState
-      this.setState({
-        swapsIds,
-        swapsByIds,
-      })
-    }
-  }
-
-  async componentWillUnmount() {
-    const { mnemonicSaved } = this.state
-
+  componentWillUnmount() {
     this._mounted = false
-
-    if (mnemonicSaved) {
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().off('swap attached', this._handleSwapAttachedHandle)
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().off('swap enter step', this._handleSwapEnterStep)
-    }
+    this.stopInit?.()
+    this.stopEvents?.()
+    this.balances.cancel()
   }
 
   handleCreateWallet = () => {
@@ -353,9 +290,7 @@ class MarketmakerSettings extends Component<any, any> {
         const mnemonic = localStorage.getItem(constants.privateKeyNames.twentywords)
         const mnemonicSaved = (mnemonic === `-`)
 
-        this.setState(() => ({
-          mnemonicSaved,
-        }))
+        if (this._mounted) this.setState({ mnemonicSaved }, () => this.fetchWalletsWithBalances())
       }
     })
   }
@@ -386,7 +321,6 @@ class MarketmakerSettings extends Component<any, any> {
     let hasError = false
 
     if (metamask.isConnected()) {
-      hasError = true
       actions.modals.open(constants.modals.AlertModal, {
         message: (
           <FormattedMessage
@@ -406,7 +340,12 @@ class MarketmakerSettings extends Component<any, any> {
           actions.modals.close(constants.modals.AlertModal)
         }
       })
-      feedback.marketmaking.prevented(`Tried to enable mm with connected external wallet `)
+      feedback.marketmaking.prevented('Tried to enable mm with connected external wallet')
+      return
+    }
+    if (!this.isCurrentSelection(this.state)) {
+      this.fetchWalletsWithBalances()
+      return
     }
     if (!isEthBalanceOk) {
       hasError = true
@@ -450,6 +389,11 @@ class MarketmakerSettings extends Component<any, any> {
         isTokenBalanceOk
       }, () => {
         if (!isMarketEnabled) {
+          if (!this.isCurrentSelection(this.state)) {
+            this.setState({ isMarketEnabled: false })
+            this.fetchWalletsWithBalances()
+            return
+          }
           // New state - On
           this.createMakerMakerOrder()
           feedback.marketmaking.enabled()
@@ -596,9 +540,10 @@ class MarketmakerSettings extends Component<any, any> {
       mnemonicSaved,
     } = this.state
 
+    const requested = getCoinInfo(this.state.marketToken)
     const totalBalance = new BigNumber(utxoBalance).plus(tokenBalance).toNumber()
 
-    const sortedSwaps = swapsIds.sort((aId, bId) => {
+    const sortedSwaps = [...swapsIds].sort((aId, bId) => {
       return swapsByIds[bId].createUnixTimeStamp - swapsByIds[aId].createUnixTimeStamp
     })
     return (
@@ -644,8 +589,8 @@ class MarketmakerSettings extends Component<any, any> {
                 defaultMessage="A hot wallet is required to launch marketmaking ({utxoCoin}, {AB_Coin}, {token})."
                 values={{
                   utxoCoin: utxoCoin.toUpperCase(),
-                  token: tokenWallet?.currency?.toUpperCase(),
-                  AB_Coin: evmCoinWallet?.currency?.toUpperCase(),
+                  token: requested.coin,
+                  AB_Coin: requested.blockchain,
                 }}
               />
             </p>
@@ -680,7 +625,7 @@ class MarketmakerSettings extends Component<any, any> {
             </div>
           </>
         )}
-        {!isBalanceFetching && tokenWallet && mnemonicSaved ? (
+        {!isBalanceFetching && tokenWallet && evmCoinWallet && utxoWallet && mnemonicSaved ? (
           <div styleName={`section-items`}>
             <div styleName='section-items__item' style={{ zIndex: 2 }}> {/* zIndex need for Tooltip */}
               <div styleName={`mm-toggle`}>
@@ -954,9 +899,22 @@ class MarketmakerSettings extends Component<any, any> {
         ) : (
           <>
             {mnemonicSaved && (
-              <div styleName='controls-loader'>
-                <InlineLoader />
-              </div>
+              isBalanceFetching ? (
+                <div styleName='controls-loader'><InlineLoader /></div>
+              ) : metamask.isConnected() ? (
+                <div styleName='wallet-button'>
+                  <Button blue onClick={this.processDisconnectWallet.bind(this)}>
+                    <FormattedMessage id="MetamaskDisconnect" defaultMessage="Disconnect wallet" />
+                  </Button>
+                </div>
+              ) : (
+                <div styleName='wallet-button'>
+                  <FormattedMessage id="InfoPay_2_Error" defaultMessage="Error loading data" />
+                  <Button blue onClick={() => this.fetchWalletsWithBalances()}>
+                    <FormattedMessage id="swapProgressGoToWallet" defaultMessage="Check balance" />
+                  </Button>
+                </div>
+              )
             )}
           </>
         )}

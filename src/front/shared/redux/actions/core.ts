@@ -12,10 +12,7 @@ import { BigNumber } from 'bignumber.js'
 import metamask from 'helpers/metamask'
 import { getAccount, getChainId } from '@wagmi/core'
 import { wagmiConfig } from 'lib/appkit'
-import { AddressType } from 'domain/address'
-import { walletView } from 'common/domain/walletSelection'
-
-import TOKEN_STANDARDS from 'helpers/constants/TOKEN_STANDARDS'
+import { sameAddress, selectWallet, WalletQuery, walletView } from 'common/domain/walletSelection'
 
 
 const debug = (...args) => console.log(...args)
@@ -394,375 +391,89 @@ const markCoinAsVisible = (coin, doBackup = false) => {
   }
 }
 
-type GetWalletParams = {
-  currency?: string
-  address?: string
-  addressType?: string
-  connected?: boolean
-  blockchain?: string
-}
+const getWallet = (query: WalletQuery) => selectWallet(getWallets({ withInternal: true }), query)
 
-const getWallet = (params: GetWalletParams) => {
-  // specify addressType,
-  // otherwise it finds the first wallet from all origins, including metamask
-  const { address, addressType, connected, currency: currencyData, blockchain: optBlockchain } = params
-  const wallets = getWallets({ withInternal: true })
+const getWallets = ({ withInternal = false, withoutExternal = false } = {}) => {
+  const { user } = getState()
+  const { curEnabled, ui } = config.opts
+  const enabled = (key: string) => !curEnabled || !!curEnabled[key.toLowerCase()]
+  const connected = metamask.isEnabled() && metamask.isConnected()
+  const address = connected ? getAccount(wagmiConfig).address : undefined
+  const chainId = connected ? getChainId(wagmiConfig) : undefined
+  const internal = !ui?.disableInternalWallet
+  const showLocal = internal && (!connected || withInternal || withoutExternal)
+  if (!internal && (!address || withoutExternal)) return []
 
-  const {
-    coin: currency,
-    blockchain: coinBlockchain,
-  } = getCoinInfo(currencyData)
-  const blockchain = coinBlockchain || optBlockchain
+  // Preserve the existing wallet order, including multisig accounts and assets not yet initialized.
+  const wallets: IUniversalObj[] = []
+  if (internal && enabled('btc')) {
+    wallets.push(user.btcData, user.btcMultisigSMSData, user.btcMultisigUserData)
+    if (user.btcMultisigPinData?.isRegistered) wallets.push(user.btcMultisigPinData)
+    wallets.push(...(user.btcMultisigUserData?.wallets || []))
+  }
 
-  const founded = wallets.filter((wallet) => {
-    if (wallet.isMetamask && !wallet.isConnected) return false
-    const conditionOk = (
-        blockchain && wallet.blockchain
-          ? blockchain.toLowerCase() === wallet.blockchain.toLowerCase()
-          : true
-      )
-      && currency
-      && wallet.currency.toLowerCase() === currency.toLowerCase()
-      && (blockchain ? currencyData?.toLowerCase() === wallet.tokenKey : true)
-
-    if (address && wallet.address.toLowerCase() === address.toLowerCase()) {
-      return conditionOk
+  for (const key of ['eth', 'bnb', 'matic', 'arbeth', 'xdai', 'ftm', 'avax', 'movr', 'one', 'aureth',
+    'phi_v1', 'phi', 'fkw', 'phpx', 'ame']) {
+    const native = user[key + 'Data']
+    if (!native?.currency || !enabled(key)) continue
+    const network = config.evmNetworks[key.toUpperCase()]
+    if (!withoutExternal && address && network && network.networkVersion === chainId) {
+      wallets.unshift({ ...native, address, isMetamask: true, isConnected: true })
     }
+    if (showLocal) wallets.push(native)
+  }
 
-    if (addressType) {
-      if (
-        (addressType === AddressType.Internal && !wallet.isMetamask) ||
-        (
-          addressType === AddressType.Metamask
-          && wallet.isMetamask
-          && (
-            connected === undefined
-            || (
-              connected
-              && wallet.isConnected
-            )
-          )
-        )
-      ) {
-        return conditionOk
-      }
-    }
+  if (internal && enabled('ghost')) wallets.push(user.ghostData)
+  if (internal && enabled('next')) wallets.push(user.nextData)
 
-    return conditionOk
-  })
-
-  return founded.length ? founded[0] : false
-}
-
-const getWallets = (options: IUniversalObj = {}) => {
-  const { withInternal, withoutExternal } = options
-
-  const onlyEvmWallets = (config?.opts?.ui?.disableInternalWallet) ? true : false
-
-  const {
-    user: {
-      btcData,
-      ghostData,
-      nextData,
-      btcMultisigSMSData,
-      btcMultisigUserData,
-      btcMultisigPinData,
-      ethData,
-      bnbData,
-      maticData,
-      arbethData,
-      aurethData,
-      xdaiData,
-      ftmData,
-      avaxData,
-      movrData,
-      oneData,
-      phi_v1Data,
-      phiData,
-      fkwData,
-      phpxData,
-      ameData,
-      tokensData,
-    },
-  } = getState()
-
-  const metamaskConnected = metamask.isEnabled() && metamask.isConnected()
-  // if enabledCurrencies equals FALSE then all currencies is enabled
-  const enabledCurrencies = config.opts.curEnabled
-
-  if (onlyEvmWallets && !metamaskConnected) return []
-
-  const currentChainId = getChainId(wagmiConfig)
-  const tokenWallets = Object.keys(tokensData).map((k) => {
-    const { coin, blockchain } = getCoinInfo(k)
-
-    if (!(coin && blockchain !== ``)) return false
-    if (!(!enabledCurrencies || enabledCurrencies[blockchain.toLowerCase()])) return false
-    if (metamaskConnected) {
-      return (
-        coin && blockchain !== `` &&
-          (currentChainId === config.evmNetworks[blockchain].networkVersion) ?
-            tokensData[k] : false
-          )
-    }
-    return (coin && blockchain !== ``) ? tokensData[k] : false
-  }).filter((d) => d !== false && d.currency !== undefined)
-
-  const appKitAccount = getAccount(wagmiConfig)
-  const connectedWalletData = metamaskConnected && appKitAccount.address
-    ? {
-        ...ethData,
-        address: appKitAccount.address,
-        isMetamask: true,
-        isConnected: true,
-        currency: 'ETH',
-      }
-    : null
+  for (const key of Object.keys(user.tokensData)) {
+    const token = user.tokensData[key]
+    const { coin, blockchain } = getCoinInfo(key)
+    if (!coin || !blockchain || !enabled(blockchain) || !token?.currency) continue
+    if (connected) {
+      if (!address || withoutExternal || config.evmNetworks[blockchain]?.networkVersion !== chainId ||
+          !token.isMetamask || !token.isConnected || !sameAddress(token.address, address)) continue
+    } else if (token.isMetamask) continue
+    wallets.push(token)
+  }
 
   // This list also backs window.getWallets. Project every store record, including
   // nested multisig entries, onto the public display fields before returning it.
-  const allData = [
-    ...(
-      !enabledCurrencies
-      || enabledCurrencies.eth
-      || enabledCurrencies.bnb
-      || enabledCurrencies.matic
-      || enabledCurrencies.arbeth
-      || enabledCurrencies.xdai
-      || enabledCurrencies.ftm
-      || enabledCurrencies.avax
-      || enabledCurrencies.movr
-      || enabledCurrencies.one
-      || enabledCurrencies.phi_v1
-      || enabledCurrencies.phi
-      || enabledCurrencies.fkw
-      || enabledCurrencies.phpx
-      || enabledCurrencies.ame
-        ? connectedWalletData
-          ? [connectedWalletData]
-          : []
-        : []
-    ),
-    ...((!enabledCurrencies || enabledCurrencies.btc) && !onlyEvmWallets
-      ? [btcData, btcMultisigSMSData, btcMultisigUserData]
-      : []
-    ),
-    ...((!enabledCurrencies || enabledCurrencies.btc) && !onlyEvmWallets
-      ? btcMultisigPinData && btcMultisigPinData.isRegistered
-        ? [btcMultisigPinData]
-        : []
-      : []),
-    // =====================================
-    ...((!enabledCurrencies || enabledCurrencies.btc) && !onlyEvmWallets
-      ? btcMultisigUserData && btcMultisigUserData.wallets
-        ? btcMultisigUserData.wallets
-        : []
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.eth
-      ? metamaskConnected
-        ? withInternal
-          ? [ethData]
-          : []
-        : [ethData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.bnb
-      ? metamaskConnected
-        ? withInternal
-          ? [bnbData]
-          : []
-        : [bnbData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.matic
-      ? metamaskConnected
-        ? withInternal
-          ? [maticData]
-          : []
-        : [maticData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.arbeth
-      ? metamaskConnected
-        ? withInternal
-          ? [arbethData]
-          : []
-        : [arbethData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.xdai
-      ? metamaskConnected
-        ? withInternal
-          ? [xdaiData]
-          : []
-        : [xdaiData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.ftm
-      ? metamaskConnected
-        ? withInternal
-          ? [ftmData]
-          : []
-        : [ftmData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.avax
-      ? metamaskConnected
-        ? withInternal
-          ? [avaxData]
-          : []
-        : [avaxData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.movr
-      ? metamaskConnected
-        ? withInternal
-          ? [movrData]
-          : []
-        : [movrData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.one
-      ? metamaskConnected
-        ? withInternal
-          ? [oneData]
-          : []
-        : [oneData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.aureth
-      ? metamaskConnected
-        ? withInternal
-          ? [aurethData]
-          : []
-        : [aurethData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.phi_v1
-      ? metamaskConnected
-        ? withInternal
-          ? [phi_v1Data]
-          : []
-        : [phi_v1Data]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.phi
-      ? metamaskConnected
-        ? withInternal
-          ? [phiData]
-          : []
-        : [phiData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.fkw
-      ? metamaskConnected
-        ? withInternal
-          ? [fkwData]
-          : []
-        : [fkwData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.phpx
-      ? metamaskConnected
-        ? withInternal
-          ? [phpxData]
-          : []
-        : [phpxData]
-      : []),
-    // =====================================
-    ...(!enabledCurrencies || enabledCurrencies.ame
-      ? metamaskConnected
-        ? withInternal
-          ? [ameData]
-          : []
-        : [ameData]
-      : []),
-    // =====================================
-    ...((!enabledCurrencies || enabledCurrencies.ghost) && !onlyEvmWallets ? [ghostData] : []),
-    ...((!enabledCurrencies || enabledCurrencies.next) && !onlyEvmWallets ? [nextData] : []),
-    ...tokenWallets,
-  ].map(walletView)
+  const rows: IUniversalObj[] = wallets.filter(wallet => wallet?.currency).map(walletView)
+  if (!config.isWidget || !window.widgetEvmLikeTokens?.length) return rows
 
-  const data = allData.filter((item) => item?.address && item?.currency && withoutExternal ? !item.isMetamask : true)
-
-  return (config && config.isWidget) ? sortWallets(data) : data
-}
-
-const sortWallets = (wallets) => {
-  const sortedWallets: any[] = []
-
-  if (window?.widgetEvmLikeTokens?.length) {
-    const reverseTokens = window.widgetEvmLikeTokens.reverse()
-    let connectExternal = false
-    const connectedExternalWallets: any[] = []
-    wallets.forEach((walletData) => {
-      const {
-        isConnected,
-        isMetamask,
-        isToken,
-      } = walletData
-      let isFounded = false
-      if (!isConnected && isMetamask) {
-        connectExternal = walletData
-      } else {
-        if (isConnected && isMetamask && !isToken) {
-          connectedExternalWallets.push(walletData)
-        } else {
-          reverseTokens.forEach((token) => {
-            const name = token.name.toLowerCase()
-            const standard = token.standard.toLowerCase()
-            const baseCurrency = TOKEN_STANDARDS[standard].currency.toUpperCase()
-            if (walletData.name === name && walletData.standard === standard) {
-              isFounded = true
-            }
-          })
-          if (isFounded) {
-            sortedWallets.unshift(walletData)
-          } else {
-            sortedWallets.push(walletData)
-          }
-        }
-      }
-    })
-    if (connectExternal) sortedWallets.unshift(connectExternal)
-    connectedExternalWallets.reverse().forEach((walletData) => { sortedWallets.unshift(walletData) })
-    return sortedWallets
-  }
-
-  return wallets
+  const pinned = new Set(window.widgetEvmLikeTokens
+    .filter(token => token?.standard && token.name)
+    .map(token => token.standard.toLowerCase() + ':' + token.name.toLowerCase()))
+  const rank = wallet => wallet.isMetamask && !wallet.isToken ? 0 :
+    pinned.has(wallet.standard + ':' + wallet.name) ? 1 : 2
+  return rows.sort((a, b) => rank(a) - rank(b))
 }
 
 window.getWallets = getWallets
 window.getWallet = getWallet
 
 
-const fetchWalletBalance = async (walletData): Promise<number> => {
-  const name = helpers.getCurrencyKey(walletData.currency.toLowerCase(), true)
+const readWalletBalance = async (wallet): Promise<number> => {
+  if (!wallet?.address || !wallet.currency) throw new Error('Missing wallet')
+  const key = wallet.isToken ? wallet.standard : helpers.getCurrencyKey(wallet.currency.toLowerCase(), true)
+  const provider = actions[key]
+  if (typeof provider?.fetchBalance !== 'function') throw new Error('Missing balance provider')
+  const value = wallet.isToken
+    ? await provider.fetchBalance(wallet.address, wallet.contractAddress, wallet.decimals)
+    : await provider.fetchBalance(wallet.address)
+  const balance = new BigNumber(value).toNumber()
+  if (!Number.isFinite(balance) || balance < 0) throw new Error('Invalid balance')
+  return balance
+}
 
+// Existing display-only callers expect zero when a provider is unavailable.
+const fetchWalletBalance = async (wallet): Promise<number> => {
   try {
-    if (walletData.isToken) {
-      const standard = walletData.standard
-      const balance = await actions[standard].fetchBalance(
-        walletData.address,
-        walletData.contractAddress,
-        walletData.decimals
-      )
-
-      return new BigNumber(balance).toNumber()
-    } else {
-      if (typeof actions[name]?.fetchBalance) {
-        const balance = await actions[name].fetchBalance(walletData.address)
-
-        return new BigNumber(balance).toNumber()
-      } else {
-        console.warn(`Fail fetch balance for wallet '${name}' - not fetchBalance in actions`)
-      }
-    }
-  } catch (error) {
-    console.error(`Fail fetch balance for '${name.toUpperCase()}'`, error)
+    return await readWalletBalance(wallet)
+  } catch {
+    return 0
   }
-  return 0
 }
 
 const rememberSwap = (swap) => {
@@ -808,6 +519,7 @@ export default {
   getWallets,
   getWallet,
   getHiddenCoins,
+  readWalletBalance,
   fetchWalletBalance,
   rememberSwap,
 }

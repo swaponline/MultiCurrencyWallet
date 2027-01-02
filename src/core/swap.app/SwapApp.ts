@@ -139,6 +139,10 @@ class SwapApp extends EventEmitter {
     }
   }
 
+  getAttachedSwaps(): readonly Swap[] {
+    return this.attachedSwaps.items.slice()
+  }
+
   getActiveSwaps(): Swap[] {
     return this.attachedSwaps.filter((swap: Swap) => {
       return (swap === null)
