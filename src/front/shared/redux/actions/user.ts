@@ -1,11 +1,10 @@
 import { BigNumber } from 'bignumber.js'
 import config from 'helpers/externalConfig'
 import moment from 'moment/moment'
-import request from 'common/utils/request'
-import getCoinInfo from 'common/coins/getCoinInfo'
+import { getInfoAboutCurrency, refreshFiatPrices } from './fiatPrices'
 import * as mnemonicUtils from 'common/utils/mnemonic'
 import { MnemonicKey } from 'common/types'
-import { constants, links, transactions, user, getCurrencyKey, metamask } from 'helpers'
+import { constants, transactions, user, getCurrencyKey, metamask } from 'helpers'
 import TOKEN_STANDARDS, { EXISTING_STANDARDS } from 'helpers/constants/TOKEN_STANDARDS'
 import actions from 'redux/actions'
 import { getState } from 'redux/core'
@@ -282,199 +281,6 @@ const getExchangeRate = (sellCurrency, buyCurrency): Promise<number> => {
       resolve(0)
     }
   })
-}
-
-const customTokenExchangeRate = (name) => {
-  for (const key in TOKEN_STANDARDS) {
-    const { standard } = TOKEN_STANDARDS[key]
-
-    if (config[standard][name.toLowerCase()]) {
-      return config[standard][name.toLowerCase()].customExchangeRate || ''
-    }
-  }
-
-  return ''
-}
-
-const getInfoAboutPHI = (fiat, btcPrice) => new Promise((resolve, reject) => {
-  request.get(`https://price.phi.network/api/ticker`,{
-    cacheResponse: 60 * 60 * 1000, // cache for 1 hour
-    query: {
-      filter: `WPHI`,
-    },
-  }).then((apiData: any) => {
-    /*
-      Answer 07.12.2003
-      {
-        "quotes": {
-          "USD": {
-            "last_updated": "2023-04-16T05:35:15+00:00",
-            "price": 3098295.179276145
-          }
-        }
-      }
-      
-      @ToDo - При следующей смене формата - коректировка платная
-    */
-    if (apiData
-      && apiData
-      && apiData.quotes
-      && apiData.quotes[fiat]
-    ) {
-      const currencyInfoItem = apiData
-      const priceInFiat = currencyInfoItem.quotes[fiat].price
-      const priceInBtc = priceInFiat / btcPrice
-
-      const currencyInfo = {
-        ...currencyInfoItem.quotes[fiat],
-        price_fiat: priceInFiat,
-        price_btc: priceInBtc,
-      }
-
-      reducers.user.setInfoAboutCurrency({ name: `phi_v1Data`, infoAboutCurrency: currencyInfo })
-      reducers.user.setInfoAboutCurrency({ name: `phiData`, infoAboutCurrency: currencyInfo })
-    }
-    resolve(true)
-  }).catch((error) => {
-    reject(error)
-  })
-})
-
-const getInfoAboutCurrency = (currencyNames) => new Promise(async (resolve, reject) => {
-  reducers.user.setIsFetching({ isFetching: true })
-
-  const fiat = config?.opts?.activeFiat || `USD`
-
-  request.get(links.currencyCourses, {
-    cacheResponse: 60 * 60 * 1000, // cache for 1 hour
-    query: {
-      fiat,
-      tokens: currencyNames.map(currencyNames => {
-        let { coin } = getCoinInfo(currencyNames)
-        if (coin === 'XDAI') coin = 'DAI'
-
-        return coin
-      }).join(`,`),
-    },
-  }).then((answer: any) => {
-    const infoAboutBTC = answer.data.filter(currencyInfo => currencyInfo.symbol.toLowerCase() === 'btc')
-
-    const btcPrice = infoAboutBTC?.length && infoAboutBTC[0]?.quote[fiat]?.price
-
-    const { user } = getState()
-
-    currencyNames.map((name) => {
-      const {
-        coin,
-        blockchain,
-      } = getCoinInfo(name)
-
-      const currencyName = coin.replaceAll(`*`,``).toLowerCase()
-
-      const currencyInfoItem = answer.data.filter(currencyInfo => (
-        (currencyInfo.symbol.toLowerCase() === currencyName)
-        || (currencyName === 'xdai' && currencyInfo.symbol.toLowerCase() === 'dai')
-        || (currencyName === 'phi' && currencyInfo.symbol.toLowerCase() === 'phi_v1')
-        || (config?.L2_EVM_KEYS?.includes(currencyName) && currencyInfo.symbol.toLowerCase() === 'eth')
-      ))[0]
-
-      const customFiatPrice = customTokenExchangeRate(currencyName)
-
-      if (currencyInfoItem?.quote[fiat]) {
-        // @To-do, в будущем, если будут просить свои цены, нужно перенести скрипт cursAll в вордпресс и делать правки там
-        let curExchangeRate = 1
-        switch (currencyName) {
-          case 'phi':
-          case 'phi_v1':
-            curExchangeRate = 19486972
-            break
-        }
-        
-        const priceInFiat =  customFiatPrice || currencyInfoItem.quote[fiat].price * curExchangeRate
-        const priceInBtc = btcPrice && priceInFiat / btcPrice
-
-        const currencyInfo = {
-          ...currencyInfoItem.quote[fiat],
-          price_fiat: priceInFiat,
-          price_btc: priceInBtc,
-        }
-
-        const targetDataKey = `${currencyName}Data`
-
-        if (user[targetDataKey]) {
-          reducers.user.setInfoAboutCurrency({ name: targetDataKey, infoAboutCurrency: currencyInfo })
-
-          if (currencyInfoItem.symbol === 'BTC') {
-            reducers.user.setInfoAboutCurrency({ name: 'btcMultisigUserData', infoAboutCurrency: currencyInfo })
-            reducers.user.setInfoAboutCurrency({ name: 'btcMultisigG2FAData', infoAboutCurrency: currencyInfo })
-            reducers.user.setInfoAboutCurrency({ name: 'btcMultisigPinData', infoAboutCurrency: currencyInfo })
-          }
-        } else if (user.tokensData[name.toLowerCase()] && blockchain) {
-          reducers.user.setInfoAboutToken({
-            baseCurrency: blockchain.toLowerCase(),
-            name: coin.toLowerCase(),
-            infoAboutCurrency: currencyInfo,
-          })
-        }
-      }
-
-      if (!currencyInfoItem && blockchain) {
-        if (customFiatPrice) { // set custom rate
-          const priceInFiat = +customFiatPrice
-          const priceInBtc = btcPrice && priceInFiat / btcPrice
-
-          const currencyInfo = {
-            price_fiat: priceInFiat,
-            price_btc: priceInBtc,
-          }
-
-          reducers.user.setInfoAboutToken({
-            baseCurrency: blockchain.toLowerCase(),
-            name: coin.toLowerCase(),
-            infoAboutCurrency: currencyInfo,
-          })
-        } else { // remove custom rate
-          reducers.user.setInfoAboutToken({
-            baseCurrency: blockchain.toLowerCase(),
-            name: coin.toLowerCase(),
-            infoAboutCurrency: undefined,
-          })
-        }
-      }
-    })
-    if (currencyNames.includes('phi_v1') || currencyNames.includes('phi')) {
-      getInfoAboutPHI(fiat, btcPrice).then((isOk) => { /* Ok */ }).catch((e) => { console.log('Fail fetch Prices for PHI',e) })
-    }
-    processCustomTokenPrice(btcPrice)
-    resolve(true)
-  }).catch((error) => {
-    console.log('>>> getInfoAboutCurrency error', error)
-    reject(error)
-  }).finally(() => reducers.user.setIsFetching({ isFetching: false }))
-})
-
-const processCustomTokenPrice = (btcPrice) => {
-  for (const key in TOKEN_STANDARDS) {
-    const { standard, currency } = TOKEN_STANDARDS[key]
-
-    for (const name in config[standard]) {
-      
-      if (config[standard][name].customFiatPrice) {
-        const priceInFiat = config[standard][name].customFiatPrice
-        const priceInBtc = priceInFiat / btcPrice
-
-        reducers.user.setInfoAboutToken({
-          baseCurrency: currency.toLowerCase(),
-          name: name.toLowerCase(),
-          infoAboutCurrency: {
-            price_fiat: priceInFiat,
-            price_btc: priceInBtc,
-          },
-        })
-      }
-
-    }
-  }
 }
 
 const clearTransactions = () => {
@@ -880,6 +686,7 @@ export default {
   isOwner,
   getExchangeRate,
   getInfoAboutCurrency,
+  refreshFiatPrices,
   getAuthData,
   getWithdrawWallet,
   fetchMultisigStatus,

@@ -1,46 +1,20 @@
 import request from 'superagent'
 
+const responseCacheStorage = new Map<string, { expires: number, data: unknown }>()
 
-const responseCacheStorage = {}
-
-const responseCacheGetKey = (req, opts) => `${opts.method}-${opts.endpoint}`
-
-const responseCacheGet = (req, opts) => {
-  const cacheKey =  responseCacheGetKey(req, opts)
-
-  if (opts
-    && opts.cacheResponse
-    && responseCacheStorage[cacheKey]
-    && ((responseCacheStorage[cacheKey].cacheResponseCreateTime + responseCacheStorage[cacheKey].cacheResponse) >= new Date().getTime())
-  ) {
-    return responseCacheStorage[cacheKey]
-  } return false
-}
-
-const responseCacheAdd = (req, opts, resData, res) => {
-  const cacheKey = responseCacheGetKey(req, opts)
-  const { cacheResponse } = opts
-  const cacheResponseCreateTime = new Date().getTime()
-
-  responseCacheStorage[cacheKey] = {
-    cacheResponse,
-    cacheResponseCreateTime,
-    resData,
-    res,
-  }
+function cacheKey({ method, endpoint, query }) {
+  // A single endpoint serves different fiat currencies and token lists.
+  return JSON.stringify([method, endpoint, query])
 }
 
 const createResponseHandler = (req, opts) => {
   const debug = `${opts.method.toUpperCase()} ${opts.endpoint}`
 
-  // cached answer
-  const cachedAnswer = responseCacheGet(req, opts)
-
-  if (cachedAnswer) {
-    return new Promise((fulfill, reject) => {
-      //@ts-ignore
-      fulfill(cachedAnswer.resData, cachedAnswer.res)
-    })
+  const key = opts.cacheResponse ? cacheKey(opts) : undefined
+  if (key) {
+    const cached = responseCacheStorage.get(key)
+    if (cached && cached.expires >= Date.now()) return Promise.resolve(cached.data)
+    responseCacheStorage.delete(key)
   }
 
   // no cache - do request
@@ -69,7 +43,6 @@ const createResponseHandler = (req, opts) => {
 
     let { body } = res
 
-
     if (!body) {
       try {
         body = JSON.parse(res.text)
@@ -79,16 +52,19 @@ const createResponseHandler = (req, opts) => {
       }
     }
 
-    const resData = opts.modifyResult(body)
-
-    // Cache result if needs
-    if (opts.cacheResponse) {
-      responseCacheAdd(req, opts, resData, res)
+    try {
+      const data = opts.modifyResult(body)
+      if (key && (!opts.cacheWhen || opts.cacheWhen(data))) {
+        const now = Date.now()
+        for (const [entry, value] of responseCacheStorage) {
+          if (value.expires < now) responseCacheStorage.delete(entry)
+        }
+        responseCacheStorage.set(key, { data, expires: now + opts.cacheResponse })
+      }
+      fulfill(data)
+    } catch (error) {
+      reject(error)
     }
-
-    // Resolve
-    //@ts-ignore
-    fulfill(resData, res)
   }))
 }
 

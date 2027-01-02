@@ -84,9 +84,7 @@ class CreateInvoice extends PureComponent<CreateInvoiceProps> {
         disableClose: true,
       })
 
-      console.log(type)
-      await actions.user.getInfoAboutCurrency([type.toUpperCase()]);
-
+      await actions.user.refreshFiatPrices([type.toUpperCase()])
     } else {
       this.props.history.push(localisedUrl(links.notFound))
     }
