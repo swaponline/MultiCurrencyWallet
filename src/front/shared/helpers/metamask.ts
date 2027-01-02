@@ -10,7 +10,7 @@
 
 import { getAccount, watchAccount, getChainId, disconnect, switchChain } from '@wagmi/core'
 import actions from 'redux/actions'
-import { cacheStorageGet, cacheStorageSet, constants } from 'helpers'
+import { cachedBalance, nativeBalanceKey } from './evmBalance'
 import config from './externalConfig'
 import SwapApp from 'swap.app'
 import { setMetamask, setProvider, setDefaultProvider, getWeb3 as getDefaultWeb3 } from 'helpers/web3'
@@ -273,11 +273,10 @@ const getBalance = async () => {
 
   if (metamaskData) {
     const { address, currency } = metamaskData as any
-    const balanceInCache = cacheStorageGet('currencyBalances', `${currency}_${address}`)
-
-    if (balanceInCache !== false) {
-      return balanceInCache
-    }
+    if (!address || !currency) return
+    const chainId = config.evmNetworks[currency.toUpperCase()]?.networkVersion
+    if (chainId === undefined) return
+    return cachedBalance(nativeBalanceKey({ chainId, walletChainId: getChainIdNum() }, currency, address))
   }
 }
 

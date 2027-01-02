@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from 'react'
+import { sameAddress, samePaymentWallet } from 'common/domain/walletSelection'
 import { constants, feedback, links, routing } from 'helpers'
 import actions from 'redux/actions'
 import Link from 'local_modules/sw-valuelink'
@@ -69,13 +70,15 @@ type InvoiceModalState = {
   label: string
   currentDecimals: number
   multiplier: BigNumber
-  error: IError | null
+  error: boolean
   infoAboutCurrency: IUniversalObj
   walletData: IUniversalObj
 }
 
 @cssModules({ ...styles, ...ownStyle }, { allowMultiple: true })
 class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState> {
+  private submitting = false
+
   constructor(props) {
     super(props)
 
@@ -89,7 +92,8 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
     } = props
 
     const isToken = isConfiguredToken({ name: currency })
-    const walletData = actions.core.getWallet({ currency })
+    const selected = actions.core.getWallet({ currency, address })
+    const walletData: IUniversalObj = selected && sameAddress(selected.address, address) ? selected : {}
     const currentDecimals = walletData.decimals
     const { infoAboutCurrency } = walletData
     const multiplier = infoAboutCurrency && infoAboutCurrency.price_fiat
@@ -111,7 +115,7 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
       amount: '',
       multiplier: new BigNumber(multiplier),
       currentDecimals,
-      error: null,
+      error: false,
       infoAboutCurrency,
       walletData,
     }
@@ -119,55 +123,45 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
     localStorage.setItem(constants.localStorage.invoicesEnabled, '1')
   }
 
-  handleSubmit = () => {
+  handleSubmit = async () => {
+    if (this.submitting || this.state.isShipped) return
     const { data } = this.props
-    const {
-      address,
-      amount,
-      destination,
-      contact,
-      label,
-      isShipped,
-      walletData: {
-        currency: currencyOriginal,
-        tokenKey,
-      },
-    } = this.state
+    const { address, amount, destination, contact, label, walletData } = this.state
+    const current = actions.core.getWallet({ currency: data.currency, address: data.address })
+    if (!current || !sameAddress(data.address, walletData.address) || !samePaymentWallet(walletData, current)) {
+      this.setState({ walletData: {} })
+      return
+    }
 
-    const currency = ((tokenKey) || currencyOriginal).toUpperCase()
-    if (isShipped) return
-
-    this.setState({
-      isShipped: true,
-    }, async () => {
-      try {
-        const message = `${contact}\r\n${label}`
-        const result: any = await actions.invoices.addInvoice({
-          currency,
-          toAddress: address,
-          fromAddress: data.address,
-          amount,
-          contact,
-          label: message,
-          destination,
-        })
-        if (result && result.answer && result.answer === 'ok') {
-          this.handleGoToInvoice(result.invoiceId)
-        }
-        if (data.onReady instanceof Function) {
-          data.onReady()
-        }
-      } catch (error) {
-        this.reportError(error)
-      }
-
-      this.setState({
-        isShipped: false,
+    this.submitting = true
+    this.setState({ isShipped: true, error: false })
+    try {
+      const result = await actions.invoices.addInvoice({
+        currency: (walletData.tokenKey || walletData.currency).toUpperCase(),
+        toAddress: address,
+        fromAddress: data.address,
+        amount,
+        contact,
+        label: `${contact}\r\n${label}`,
+        destination,
       })
-    })
+      if (!result || typeof result !== 'object' || !('answer' in result) || result.answer !== 'ok' ||
+          !('invoiceId' in result) || !result.invoiceId) {
+        this.setState({ error: true })
+        return
+      }
+      this.handleGoToInvoice(result.invoiceId)
+      if (typeof data.onReady === 'function') data.onReady()
+    } catch (error) {
+      this.reportError(error)
+    } finally {
+      this.submitting = false
+      this.setState({ isShipped: false })
+    }
   }
 
   reportError = (error) => {
+    this.setState({ error: true })
     feedback.createInvoice.failed(error)
     console.error(error)
   }
@@ -275,7 +269,14 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
       walletData,
       multiplier,
     } = this.state
-    const currency = ((tokenKey) || currencyOriginal).toUpperCase()
+    if (!currencyOriginal) {
+      return (
+        <Modal name={this.props.name} title={this.props.intl.formatMessage(localeLabel.title)}>
+          <FormattedMessage id="WalletEmptyBalance" defaultMessage="No wallets available" />
+        </Modal>
+      )
+    }
+    const currency = (tokenKey || currencyOriginal).toUpperCase()
 
     const {
       name,
@@ -466,8 +467,11 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
                   id="invoiceModal_Error"
                   defaultMessage="{errorName} {currency}:{br}{errorMessage}"
                   values={{
-                    errorName: intl.formatMessage(error.name),
-                    errorMessage: intl.formatMessage(error.message),
+                    errorName: intl.formatMessage(localeLabel.title),
+                    errorMessage: intl.formatMessage({
+                      id: 'ErrorNotification12',
+                      defaultMessage: 'Oops, looks like something went wrong!',
+                    }),
                     br: <br />,
                     currency: `${currency}`,
                   }}

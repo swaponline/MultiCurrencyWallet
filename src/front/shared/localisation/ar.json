@@ -3857,6 +3857,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "المفتاح الخاص لهذه المحفظة غير متاح.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "مفتاحك الخاص {cur}",
     "files": [
@@ -5446,6 +5453,13 @@
     "message": "لقد نجحت في إنشاء الطلب",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "إعادة التحقق من حد الإنفاق",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

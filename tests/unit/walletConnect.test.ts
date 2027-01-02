@@ -56,8 +56,6 @@ jest.mock('redux/actions', () => ({
 }))
 
 jest.mock('helpers', () => ({
-  cacheStorageGet: jest.fn().mockReturnValue(false),
-  cacheStorageSet: jest.fn(),
   constants: {},
 }))
 

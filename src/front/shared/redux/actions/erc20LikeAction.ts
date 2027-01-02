@@ -1,4 +1,7 @@
 import Web3 from 'web3'
+import { sameAddress } from 'common/domain/walletSelection'
+import { isSuccessfulReceipt } from 'common/domain/transactionReceipt'
+import { needsApproval, tokenAmountHex } from 'common/domain/tokenAllowance'
 import InputDataDecoder from 'ethereum-input-data-decoder'
 import TokenAbi from 'human-standard-token-abi'
 import WrappedCoinAbi from 'common/wrappedcoin/abi.json'
@@ -11,7 +14,8 @@ import EVM_CONTRACTS_ABI from 'common/helpers/constants/EVM_CONTRACTS_ABI'
 import TOKEN_STANDARDS, { EXISTING_STANDARDS } from 'helpers/constants/TOKEN_STANDARDS'
 import ethLikeHelper from 'helpers/ethLikeHelper'
 import erc20Like from 'helpers/erc20Like'
-import { apiLooper, constants, cacheStorageGet, cacheStorageSet, feedback } from 'helpers'
+import { apiLooper, constants, feedback } from 'helpers'
+import { readEvmBalance, tokenBalanceKey } from 'helpers/evmBalance'
 import externalConfig from 'helpers/externalConfig'
 import metamask from 'helpers/metamask'
 import getCoinInfo from 'common/coins/getCoinInfo'
@@ -19,6 +23,15 @@ import getCoinInfo from 'common/coins/getCoinInfo'
 const NETWORK = process.env.MAINNET ? 'mainnet' : 'testnet'
 const Decoder = new InputDataDecoder([...TokenAbi,...WrappedCoinAbi])
 
+
+type ApprovalRequest = {
+  name: string
+  to: string
+  from?: string
+  amount: BigNumber.Value
+}
+
+type TokenInfo = ReturnType<Erc20LikeAction['returnTokenInfo']>
 
 class Erc20LikeAction {
   readonly currency: string
@@ -157,51 +170,46 @@ class Erc20LikeAction {
     return `${this.explorerLink}/tx/${tx}`
   }
 
-  getBalance = async (tokenName, ownAddress = null) => {
-    if (tokenName === undefined) return
+  private getTokenKey(name: string) {
+    const { blockchain } = getCoinInfo(name)
+    return blockchain ? name.toLowerCase() : `{${this.currencyKey}}${name.toLowerCase()}`
+  }
 
-    const {
-      address: ownerAddress,
-      contractAddress,
-      decimals,
-      name,
-      tokenKey
-    } = this.returnTokenInfo(tokenName)
+  getBalance = async (tokenName: string, ownAddress?: string | null) => {
+    if (!tokenName) return
+    const tokenKey = this.getTokenKey(tokenName)
+    const currentToken = () => getState().user.tokensData?.[tokenKey]
+    const networkMatches = () => !metamask.isConnected() || metamask.isAvailableNetworkByCurrency(tokenKey)
+    const activeAddress = () => metamask.isConnected() ? metamask.getAddress() : currentToken()?.address
+    const token = currentToken()
+    if (!token?.contractAddress || !networkMatches()) return
 
-    if(metamask.isConnected() && !metamask.isAvailableNetworkByCurrency(tokenKey)) return
-
-    const address = (ownAddress) ? ownAddress : metamask.isConnected() ? metamask.getAddress() : ownerAddress
+    const { name, contractAddress, decimals } = token
+    const address = ownAddress || activeAddress()
     if (!address) return
 
-    const balanceInCache = cacheStorageGet('currencyBalances', `token_${tokenKey}_${address}`)
-
-    if (balanceInCache !== false) {
-      reducers.user.setTokenBalance({
-        baseCurrency: this.currencyKey,
-        name,
-        amount: balanceInCache,
-      })
-      return balanceInCache
+    const baseCurrency = this.currencyKey
+    const walletChain = () => metamask.isConnected() ? metamask.getChainId() : undefined
+    const network = {
+      chainId: externalConfig.evmNetworks[this.currency].networkVersion,
+      walletChainId: walletChain(),
     }
-
-    try {
-      const amount = await this.fetchBalance(address, contractAddress, decimals)
-      reducers.user.setTokenBalance({
-        baseCurrency: this.currencyKey,
-        name,
-        amount,
-      })
-      cacheStorageSet('currencyBalances', `token_${tokenKey}_${address}`, amount, 30)
-
-      return amount
-    } catch (error) {
-      console.error(error)
-
-      reducers.user.setTokenBalanceError({
-        baseCurrency: this.currencyKey,
-        name,
-      })
-    }
+    return readEvmBalance({
+      key: tokenBalanceKey(network, tokenKey, address, contractAddress, decimals),
+      fetch: () => this.fetchBalance(address, contractAddress, decimals),
+      isCurrent: () => {
+        const current = currentToken()
+        return networkMatches() && walletChain() === network.walletChainId &&
+          current?.contractAddress === contractAddress &&
+          current.decimals === decimals && (ownAddress || activeAddress()) === address
+      },
+      onBalance: amount => {
+        if (activeAddress() === address) reducers.user.setTokenBalance({ baseCurrency, name, amount })
+      },
+      onError: () => {
+        if (activeAddress() === address) reducers.user.setTokenBalanceError({ baseCurrency, name })
+      },
+    })
   }
 
   getTransaction = (ownAddress, tokenName): Promise<IUniversalObj[]> => {
@@ -472,149 +480,87 @@ class Erc20LikeAction {
 
   }
 
+  private requireTokenSender(info: TokenInfo, connected: boolean) {
+    const { address, contractAddress, decimals, tokenKey } = info
+    const active = connected ? metamask.getAddress() : getState().user[this.currencyKey + 'Data']?.address
+    const wallet = actions.core.getWallet({ address, currency: tokenKey, connected })
+    if (!wallet || !tokenKey.startsWith('{' + this.currencyKey + '}') ||
+        wallet.tokenKey !== tokenKey || wallet.standard !== this.standard || wallet.decimals !== decimals ||
+        !!wallet.isMetamask !== connected || connected !== metamask.isConnected() ||
+        !sameAddress(active, address) || !sameAddress(wallet.address, address) ||
+        !sameAddress(wallet.contractAddress, contractAddress) ||
+        (connected && !metamask.isAvailableNetworkByCurrency(tokenKey))) {
+      throw new Error('Token sender or network changed')
+    }
+    return wallet
+  }
+
+  private async prepareTransfer(info: TokenInfo, connected: boolean, to, amount, feeConfig) {
+    const units = tokenAmountHex(amount, info.decimals)
+    this.requireTokenSender(info, connected)
+    const { gasPrice } = await this.fetchFees(feeConfig)
+    this.requireTokenSender(info, connected)
+    const transfer = info.tokenContract.methods.transfer(to, units)
+    const options = { gas: '0x00', gasPrice, from: info.address }
+    const estimate = new BigNumber(await transfer.estimateGas(options))
+    if (!estimate.isInteger() || !estimate.gt(0)) throw new Error('Invalid gas estimate')
+    options.gas = '0x' + estimate.times(1.05).integerValue(BigNumber.ROUND_HALF_UP).toString(16)
+    return { transfer, options }
+  }
+
   send = async (params) => {
     const { name, from, to, amount, ...feeConfig } = params
-    const { tokenContract, decimals } = this.returnTokenInfo(name)
-    const feeResult = await this.fetchFees({ ...feeConfig })
-    const txArguments = {
-      gas: '0x00',
-      gasPrice: feeResult.gasPrice,
-      from,
-    }
-
-    const hexAmountWithDecimals = new BigNumber(amount)
-      .multipliedBy(10 ** decimals)
-      .toString(16)
-    const walletData = actions.core.getWallet({
-      address: from,
-      currency: name,
-    })
-
-    return new Promise(async (res, rej) => {
-      const gasLimitCalculated = await tokenContract.methods
-        .transfer(to, `0x${hexAmountWithDecimals}`)
-        .estimateGas(txArguments)
-
-      const gasLimitWithPercentForSuccess = new BigNumber(
-        new BigNumber(gasLimitCalculated)
-          .multipliedBy(1.05) // + 5% -  множитель добавочного газа, если будет фейл транзакции - увеличит (1.05 +5%, 1.1 +10%)
-          .toFixed(0)
-      ).toString(16)
-
-      txArguments.gas = `0x${gasLimitWithPercentForSuccess}`
-
-      tokenContract.methods
-        // hex amount fixes a BigNumber error
-        .transfer(to, `0x${hexAmountWithDecimals}`)
-        .send(txArguments)
+    const info = this.returnTokenInfo(name)
+    if (!sameAddress(from, info.address)) throw new Error('Wrong token sender')
+    const connected = metamask.isConnected()
+    const { transfer, options } = await this.prepareTransfer(info, connected, to, amount, feeConfig)
+    this.requireTokenSender(info, connected)
+    return new Promise((resolve, reject) => {
+      transfer.send(options)
         .on('transactionHash', (hash) => {
-          reducers.transactions.addTransactionToQueue({
-            networkCoin: this.currency,
-            hash,
-          })
-          res({ transactionHash: hash })
+          reducers.transactions.addTransactionToQueue({ networkCoin: this.currency, hash })
+          resolve({ transactionHash: hash })
         })
-        .on('receipt', () => {
-          if (this.adminFeeObj && !walletData.isMetamask) {
-            this.sendAdminTransaction({
-              from,
-              tokenContract,
-              decimals,
-              amount,
-            })
+        .on('receipt', (receipt) => {
+          if (this.adminFeeObj && !connected && isSuccessfulReceipt(receipt)) {
+            this.sendAdminTransaction(info, amount).catch(error => this.reportError(error, 'Admin fee transfer'))
           }
         })
         .on('error', (error) => {
           this.reportError(error)
-          rej(error)
+          reject(error)
         })
     })
   }
 
-  sendAdminTransaction = async (params) => {
-    const { from, tokenContract, amount, decimals } = params
-    const minAmount = new BigNumber(this.adminFeeObj.min)
-    let feeFromUsersAmount = new BigNumber(this.adminFeeObj.fee)
-      .dividedBy(100) // 100 %
-      .multipliedBy(amount)
-
-    if (minAmount.isGreaterThan(feeFromUsersAmount)) {
-      feeFromUsersAmount = minAmount
-    }
-
-    const hexFeeWithDecimals = feeFromUsersAmount
-      .multipliedBy(10 ** decimals)
-      .toString(16)
-
-    const feeResult = await this.fetchFees({ speed: 'fast' })
-    const txArguments = {
-      gas: '0x00',
-      gasPrice: feeResult.gasPrice,
-      from,
-    }
-
-    return new Promise(async (res) => {
-      let gasLimit
-
-      try {
-        gasLimit = await tokenContract.methods
-          .transfer(this.adminFeeObj.address, '0x' + hexFeeWithDecimals)
-          .estimateGas(txArguments)
-      } catch (error) {
-        this.reportError(error, 'Estimate gas in an admin transaction')
-      }
-
-      if (!gasLimit) return
-
-      const gasLimitWithPercentForSuccess = new BigNumber(
-        new BigNumber(gasLimit)
-          .multipliedBy(1.05) // + 5% -  множитель добавочного газа, если будет фейл транзакции - увеличит (1.05 +5%, 1.1 +10%)
-          .toFixed(0)
-      ).toString(16)
-
-      txArguments.gas = '0x' + gasLimitWithPercentForSuccess
-
-      await tokenContract.methods
-        // hex amount fixes a BigNumber error
-        .transfer(this.adminFeeObj.address, '0x' + hexFeeWithDecimals)
-        .send(txArguments)
-        .on('transactionHash', (hash) => {
-          console.group('%c admin fee', 'color: green;')
-          console.log('standard', this.standard)
-          console.log('tx hash', hash)
-          console.groupEnd()
-          res(hash)
-        })
-    })
+  private async sendAdminTransaction(info: TokenInfo, amount) {
+    const fee = new BigNumber(this.adminFeeObj.fee).dividedBy(100).times(amount)
+    const charge = BigNumber.maximum(fee, this.adminFeeObj.min)
+    const { transfer, options } = await this.prepareTransfer(
+      info, false, this.adminFeeObj.address, charge, { speed: 'fast' }
+    )
+    this.requireTokenSender(info, false)
+    const receipt = await transfer.send(options)
+    if (!isSuccessfulReceipt(receipt)) throw new Error('Fee transfer was not confirmed')
   }
 
-  approve = async (params): Promise<string> => {
-    const { name, to, amount } = params
-    const { tokenContract, decimals } = this.returnTokenInfo(name)
-    const feeResult = await this.fetchFees({ speed: 'fast' })
+  private async approveToken(info: TokenInfo, connected: boolean, to: string, amount): Promise<string> {
+    if (!to) throw new Error('Missing approval target')
+    const units = tokenAmountHex(amount, info.decimals, true)
+    this.requireTokenSender(info, connected)
+    const fees = await this.fetchFees({ speed: 'fast' })
+    this.requireTokenSender(info, connected)
+    const receipt = await info.tokenContract.methods.approve(to, units).send({ ...fees, from: info.address })
+    if (!isSuccessfulReceipt(receipt)) {
+      throw new Error('Token approval was not confirmed')
+    }
+    return receipt.transactionHash
+  }
 
-    const hexWeiAmount = new BigNumber(amount)
-      .multipliedBy(10 ** decimals)
-      .toString(16)
-
-    return new Promise(async (res, rej) => {
-      const receipt = await tokenContract.methods
-        .approve(to, '0x' + hexWeiAmount)
-        .send(feeResult)
-        .on('transactionHash', (hash) => {
-          console.group('Actions >%c approve the token', 'color: green')
-          console.log(`standard: ${this.standard}; name: ${name}`)
-          console.log('tx hash: ', hash)
-          console.groupEnd()
-        })
-        .catch((error) => {
-          this.reportError(error)
-          rej(error)
-          return
-        })
-
-      res(receipt.transactionHash)
-    })
+  approve = async ({ name, to, amount, from }: ApprovalRequest): Promise<string> => {
+    const info = this.returnTokenInfo(name)
+    if (from !== undefined && !sameAddress(from, info.address)) throw new Error('Wrong token sender')
+    return this.approveToken(info, metamask.isConnected(), to, amount)
   }
 
   checkSwapExists = async (params) => {
@@ -628,26 +574,25 @@ class Erc20LikeAction {
     return balance > 0
   }
 
-  setAllowance = async (params) => {
-    const { name, to, targetAllowance } = params
-    const { decimals, address, contractAddress } = this.returnTokenInfo(name)
-
-    try {
-      const allowance = await erc20Like[this.standard].checkAllowance({
-        owner: address,
-        spender: externalConfig.swapContract[this.standard],
-        contract: contractAddress,
-        decimals,
-      })
-
-      // if contract has enough allowance then skip
-      if (new BigNumber(targetAllowance).isLessThanOrEqualTo(allowance)) {
-        return Promise.resolve()
-      }
-
-      return this.approve({ name, to, amount: targetAllowance })
-    } catch (error) {
-      this.reportError(error)
+  setAllowance = async ({ name, to, targetAllowance }: {
+    name: string
+    to: string
+    targetAllowance: string
+  }) => {
+    if (!to) throw new Error('Missing approval target')
+    const info = this.returnTokenInfo(name)
+    const connected = metamask.isConnected()
+    tokenAmountHex(targetAllowance, info.decimals, true)
+    this.requireTokenSender(info, connected)
+    const allowance = await erc20Like[this.standard].readAllowance({
+      owner: info.address,
+      spender: to,
+      contract: info.contractAddress,
+      decimals: info.decimals,
+    })
+    this.requireTokenSender(info, connected)
+    if (needsApproval(allowance, targetAllowance)) {
+      return this.approveToken(info, connected, to, targetAllowance)
     }
   }
 
@@ -656,8 +601,7 @@ class Erc20LikeAction {
 
     try {
       const { user: { tokensData } } = getState()
-      const tokenInfo = getCoinInfo(name)
-      const tokenKey = !tokenInfo.blockchain ? `{${this.currencyKey}}${name.toLowerCase()}` : name.toLowerCase()
+      const tokenKey = this.getTokenKey(name)
 
       const { address, contractAddress, decimals, name: tokenName } = tokensData[tokenKey]
 

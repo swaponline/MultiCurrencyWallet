@@ -767,14 +767,16 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
   approveTheToken = () => this.withCurrentOrder(() => {
     const { haveCurrency, haveAmount } = this.state
-    const { coin: haveCurrencyName } = getCoinInfo(haveCurrency)
-    const coinStandard = COIN_DATA[haveCurrency.toUpperCase()].standard.toLowerCase()
+    const token = this.props.tokensData.find(item => item.tokenKey === haveCurrency.toLowerCase())
+    if (!token?.address) return
+    const coinStandard = token.standard.toLowerCase()
 
     this.setState({ isPendingTokenApprove: true })
     actions[coinStandard]
       .approve({
         to: config.swapContract[coinStandard],
-        name: haveCurrencyName,
+        from: token.address,
+        name: token.tokenKey,
         amount: haveAmount,
       })
       .then((txHash) => {

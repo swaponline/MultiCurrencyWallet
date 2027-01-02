@@ -1,8 +1,9 @@
-import { createUtxoFees } from 'common/domain/utxoFees'
-import defaults from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import actions from 'redux/actions'
 import config from './externalConfig'
-import { fetchFeeRates, walletAddress } from './utxoFees'
+import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
+import { getGhostNextTxSize } from 'common/domain/utxoSize'
+import { estimateWalletFee, fetchFeeRate, walletAddress } from './utxoFees'
+import type { FeeOptions, RateOptions, SizeOptions } from './utxoFees'
 
 const networks = {
   mainnet: {
@@ -29,19 +30,32 @@ const networks = {
   }
 }
 
-const { calculateTxSize, estimateFeeRate, estimateFeeValue } = createUtxoFees({
-  sizes: defaults.ghost.size,
-  rates: defaults.ghost.rate,
-  hasAdminFee: Boolean(config.opts?.fee?.ghost?.fee),
-  address: method => walletAddress('ghost', method),
-  unspents: address => actions.ghost.fetchUnspents(address),
-  remoteRates: () => fetchFeeRates(config.feeRates?.ghost),
-})
+const hasAdminFee = Boolean(config.opts?.fee?.ghost?.fee)
+const network = process.env.MAINNET ? networks.mainnet : networks.testnet
+
+const calculateTxSize = async ({ unspents, address, txOut = 2, method = 'send', fixed }: SizeOptions = {}) => {
+  const defaultSize = DEFAULT_CURRENCY_PARAMETERS.ghost.size[method]
+  if (fixed) {
+    if (!Number.isSafeInteger(defaultSize) || defaultSize <= 0) {
+      throw new Error(`No fixed transaction size for ${method}`)
+    }
+    return defaultSize
+  }
+  const inputs = unspents ?? await actions.ghost.fetchUnspents(address || walletAddress('ghost', method))
+  if (!Array.isArray(inputs)) throw new TypeError('Invalid unspent outputs')
+  return getGhostNextTxSize({ method, txIn: inputs.length, txOut, defaultSize, hasAdminFee })
+}
+
+const estimateFeeRate = ({ speed = 'fast' }: RateOptions = {}) =>
+  fetchFeeRate(config.feeRates?.ghost, speed, DEFAULT_CURRENCY_PARAMETERS.ghost.rate[speed])
+
+const estimateFeeValue = (options: FeeOptions) =>
+  estimateWalletFee(options, { hasAdminFee, calculateTxSize, estimateFeeRate })
 
 export default {
   calculateTxSize,
-  estimateFeeRate,
   estimateFeeValue,
-  network: process.env.MAINNET ? networks.mainnet : networks.testnet,
+  estimateFeeRate,
+  network,
   networks,
 }

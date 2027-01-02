@@ -1,15 +1,12 @@
 import { FormattedMessage } from 'react-intl'
-import { useState } from 'react'
+import { useRef } from 'react'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
-import utils from 'common/utils'
 import ADDRESSES from 'common/helpers/constants/ADDRESSES'
 import actions from 'redux/actions'
-import { feedback, externalConfig, constants, transactions, routing } from 'helpers'
+import { feedback, constants, transactions, routing } from 'helpers'
 import { ComponentState, BlockReasons, Actions, Direction } from './types'
 import {
-  SWAP_API,
-  GWEI_DECIMALS,
   COIN_DECIMALS,
   LIQUIDITY_SOURCE_DATA,
   SEC_PER_MINUTE,
@@ -19,6 +16,7 @@ import ReviewSwapModal from './ReviewSwapModal'
 
 
 type FooterProps = {
+  approvalTarget?: string
   history: any
   parentState: ComponentState
   insufficientBalanceA: boolean
@@ -33,6 +31,9 @@ type FooterProps = {
   setPending: (a: boolean) => void
   onInputDataChange: VoidFunction
   finalizeApiSwapData: () => Promise<void>
+  closeReview: () => void
+  isCurrentSelection: (snapshot: ComponentState, target?: string) => boolean
+  isCurrentReview: (data: ComponentState['swapData']) => boolean
   baseChainWallet: IUniversalObj
 
   hasUniSwapV3: boolean
@@ -45,6 +46,7 @@ type FooterProps = {
 
 function Footer(props: FooterProps) {
   const {
+    approvalTarget,
     history,
     parentState,
     isSourceMode,
@@ -60,6 +62,9 @@ function Footer(props: FooterProps) {
     baseChainWallet,
     onInputDataChange,
     finalizeApiSwapData,
+    closeReview,
+    isCurrentSelection,
+    isCurrentReview,
     useUniSwapV3,
     hasUniSwapV3,
     
@@ -77,8 +82,7 @@ function Footer(props: FooterProps) {
     receivedCurrency,
     toWallet,
     swapData,
-    gasLimit,
-    gasPrice,
+    reviewOpen,
     needApproveA,
     needApproveB,
     isPending,
@@ -93,22 +97,24 @@ function Footer(props: FooterProps) {
     uniV3ActivePoolFee,
   } = parentState
 
-  const [finalizeSwap, setFinalizeSwap] = useState<boolean>(false)
+  const submitting = useRef(false)
 
-  const startSwapReview = async () => {
-    setFinalizeSwap(true)
-    await finalizeApiSwapData()
+  // The account or amount can change before a retained button handler runs.
+  const submitSelection = async (submit: () => Promise<void>) => {
+    if (submitting.current || !isCurrentSelection(parentState, approvalTarget)) return
+    submitting.current = true
+    try {
+      await submit()
+    } catch (error) {
+      reportError(error)
+    } finally {
+      submitting.current = false
+    }
   }
 
-  const approve = async (direction) => {
-    let spender: `0x${number}` = isSourceMode
-      ? LIQUIDITY_SOURCE_DATA[network.networkVersion]?.router
-      : externalConfig.swapContract[SWAP_API[network.networkVersion].spender]
+  const approve = async (direction: Direction) => {
+    if (!approvalTarget) return reportError(new Error('Missing approval target'))
 
-    if (useUniSwapV3 && hasUniSwapV3) {
-      spender = externalConfig?.UNISWAP_V3_CONTRACTS[network.networkVersion]?.router
-    }
-    
     let wallet = fromWallet
     let amount = spendedAmount
 
@@ -121,7 +127,8 @@ function Footer(props: FooterProps) {
 
     try {
       const transactionHash = await actions[wallet.standard].approve({
-        to: spender,
+        from: wallet.address,
+        to: approvalTarget,
         name: wallet.tokenKey,
         amount,
       })
@@ -138,10 +145,11 @@ function Footer(props: FooterProps) {
   }
 
   const apiSwap = async () => {
-    if (isSourceMode) return
-    if (!swapData) throw new Error('No swap data. Can not complete swap')
-    if (swapData.to !== externalConfig.swapContract[SWAP_API[network.networkVersion].spender]) {
-      return console.log('%c0x constant proxy is not equal to swap transaction proxy', 'color:red')
+    if (submitting.current) return
+    if (isSourceMode || !swapData?.data || !isCurrentReview(swapData) ||
+        !approvalTarget || swapData.to !== approvalTarget || needApproveA) {
+      closeReview()
+      return
     }
 
     const baseCurrency = fromWallet.standard ? fromWallet.baseCurrency : fromWallet.currency
@@ -152,12 +160,11 @@ function Footer(props: FooterProps) {
     )
     setPending(true)
 
+    submitting.current = true
     try {
-      if (gasLimit) swapData.gas = gasLimit
-      if (gasPrice) swapData.gasPrice = utils.amount.formatWithDecimals(gasPrice, GWEI_DECIMALS)
-
+      const { from, to, data, gas, gasPrice, value } = swapData
       const txHash = await actions[baseCurrency.toLowerCase()].sendReadyTransaction({
-        data: swapData,
+        data: { from, to, data, gas, gasPrice, value, chainId: network.networkVersion },
       })
 
       if (txHash) {
@@ -169,10 +176,11 @@ function Footer(props: FooterProps) {
       resetSpendedAmount()
     } catch (error) {
       reportError(error)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      closeReview()
     }
-
-    setPending(false)
-    setFinalizeSwap(false)
   }
 
   const handleWrap = async () => {
@@ -325,7 +333,7 @@ function Footer(props: FooterProps) {
   const doNotMakeApiRequest = isApiRequestBlocking()
 
   const commonBlockReasons =
-    isPending ||
+    isPending || (isSourceMode && !parentState.sourceChecked) ||
     (blockReason !== BlockReasons.NotApproved &&
       !!error &&
       !error.message?.match('transfer amount exceeds allowance'))
@@ -349,16 +357,16 @@ function Footer(props: FooterProps) {
     !commonBlockReasons && (!needApproveA || isWrapUnwrap) && !insufficientBalanceA && formFilled
 
   const addLiquidityIsAvailable =
-    !commonBlockReasons && !needApproveA && !needApproveB && !insufficientBalanceB && formFilled
+    !commonBlockReasons && !needApproveA && !needApproveB && !insufficientBalanceA && !insufficientBalanceB && formFilled
 
   return (
     <div styleName="footer">
-      {finalizeSwap && (
+      {reviewOpen && swapData && (
         <ReviewSwapModal
           isPending={isPending}
           data={swapData}
           onSwap={apiSwap}
-          onClose={() => setFinalizeSwap(false)}
+          onClose={closeReview}
           history={history}
           swapFee={swapFee}
           fiat={fiat}
@@ -375,7 +383,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!approveAIsAvailable || approvingDoesNotMakeSense}
-          onClick={() => approve(Direction.Spend)}
+          onClick={() => submitSelection(() => approve(Direction.Spend))}
           fullWidth
           brand
         >
@@ -389,7 +397,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!approveBIsAvailable || approvingDoesNotMakeSense}
-          onClick={() => approve(Direction.Receive)}
+          onClick={() => submitSelection(() => approve(Direction.Receive))}
           fullWidth
           brand
         >
@@ -400,7 +408,7 @@ function Footer(props: FooterProps) {
           />
         </Button>
       ) : !isSourceMode ? (
-        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={startSwapReview} brand>
+        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={() => submitSelection(finalizeApiSwapData)} brand>
           <FormattedMessage id="reviewSwap" defaultMessage="Review swap" />
         </Button>
       ) : sourceAction === Actions.Swap ? (
@@ -409,7 +417,7 @@ function Footer(props: FooterProps) {
             <Button
               pending={isPending}
               disabled={!directSwapIsAvailable}
-              onClick={handleWrap}
+              onClick={() => submitSelection(handleWrap)}
               brand
             >
               {isWrappedTokenA
@@ -418,7 +426,7 @@ function Footer(props: FooterProps) {
               }
             </Button>
           ) : (
-            <Button pending={isPending} disabled={!directSwapIsAvailable} onClick={directSwap} brand>
+            <Button pending={isPending} disabled={!directSwapIsAvailable} onClick={() => submitSelection(directSwap)} brand>
               <FormattedMessage id="swap" defaultMessage="Swap" />
             </Button>
           )}
@@ -427,7 +435,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!addLiquidityIsAvailable}
-          onClick={addLiquidity}
+          onClick={() => submitSelection(addLiquidity)}
           brand
         >
           <FormattedMessage id="addLiquidity" defaultMessage="Add liquidity" />

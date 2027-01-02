@@ -3857,6 +3857,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "The private key for this wallet is unavailable.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Your {cur} private key",
     "files": [
@@ -5446,6 +5453,13 @@
     "message": "You have successfully created the order",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "Retry allowance check",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

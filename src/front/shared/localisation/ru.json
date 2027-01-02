@@ -3861,6 +3861,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "Приватный ключ этого кошелька недоступен.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Ваш приватный ключ {cur}",
     "files": [
@@ -5443,6 +5450,13 @@
     "message": "Вы успешно создали ордер",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "Проверить разрешение ещё раз",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

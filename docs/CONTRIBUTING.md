@@ -36,6 +36,16 @@ its merge base. For a stacked PR, replace `origin/master` with its parent
 branch. You can also pass two commits, base first. Use
 `npm run check:review-size -- --cached` to check staged changes against HEAD
 or append the parent branch to include earlier commits on your branch.
+During a merge, this command includes the incoming parent when it computes
+the merge base. Resolve conflicts and stage the result first.
+
+For a partial review, run
+`npm run check:review-size -- --parts <base-sha> <head-sha>` with the commits
+from that review. The numbered list shows the path for each part. For split
+files it also shows the first and last diff row in each excerpt. A dash
+means that row appears on only one side. Excerpts may overlap, so two
+incomplete parts can point to the same file. Use `--parts --cached <base>`
+for a preview before committing.
 
 The command reads local Git data. It reports the first cut in any large file
 and warns when the combined review would be skipped. If a cut separates a

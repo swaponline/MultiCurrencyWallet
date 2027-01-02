@@ -3738,6 +3738,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "Klucz prywatny tego portfela jest niedostępny.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Your {cur} private key",
     "files": [
@@ -5450,6 +5457,13 @@
     "message": "Pomyślnie utworzyłeś zamówienie",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "Sprawdź ponownie limit wydatków",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

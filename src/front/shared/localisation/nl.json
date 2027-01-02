@@ -3726,6 +3726,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "De privésleutel van deze wallet is niet beschikbaar.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Uw {cur} privésleutel",
     "files": [
@@ -5446,6 +5453,13 @@
     "message": "U hebt de bestelling succesvol gemaakt",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "Bestedingslimiet opnieuw controleren",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

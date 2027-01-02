@@ -99,3 +99,28 @@ export function getBtcMultisigSize({ method, txIn, recipient, admin }: MultisigS
   if (txIn === undefined) throw new RangeError('Missing input count for a two-factor transfer')
   return getByteCount({ 'MULTISIG-P2SH:2-3': txIn }, changeAndPayments)
 }
+
+type CoinSize = {
+  method: string
+  txIn: number
+  txOut: number
+  defaultSize?: number
+  hasAdminFee: boolean
+}
+
+// GHOST and NEXT use a different input estimate from BTC for both multisig modes.
+export function getGhostNextTxSize({ method, txIn, txOut, defaultSize, hasAdminFee }: CoinSize) {
+  if (!Number.isSafeInteger(txOut) || txOut < 1) throw new RangeError('Invalid output count')
+  if (method === 'send_multisig' || method === 'send_2fa') {
+    const script = method === 'send_multisig' ? 'MULTISIG-P2SH-P2WSH:2-2' : 'MULTISIG-P2SH-P2WSH:2-3'
+    const bytes = getByteCount({ [script]: 1 }, { P2PKH: hasAdminFee ? 3 : 2 })
+    return estimateUtxoBytes(txIn, txOut, bytes)
+  }
+  if (txIn === 0) {
+    if (!defaultSize || !Number.isSafeInteger(defaultSize) || defaultSize < 0) {
+      throw new Error(`No default transaction size for ${method}`)
+    }
+    return defaultSize
+  }
+  return estimateUtxoBytes(txIn, txOut, size.P2PKH_IN_SIZE)
+}

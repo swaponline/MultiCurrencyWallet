@@ -3681,6 +3681,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "La clave privada de esta cartera no está disponible.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Tu {cur} clave privada",
     "files": [
@@ -5450,6 +5457,13 @@
     "message": "Has creado con éxito el pedido",
     "files": [
       "src/front/shared/components/modals/LimitOrder/index.tsx"
+    ]
+  },
+  {
+    "id": "LimitOrderRetry",
+    "message": "Volver a comprobar el límite de gasto",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
     ]
   },
   {

@@ -80,6 +80,13 @@ test('compares the branch with the merge base, isolates literal file names and r
   assert.deepEqual(report.files.map(item => item.file), ['a1.txt', 'a[1].txt', 'moved.txt', 'old.txt'])
   const raw = git('--literal-pathspecs', 'diff', '--unified=40', parent, head, '--', 'a[1].txt')
   assert.equal(report.files[1].bytes, Buffer.byteLength(raw + '\n'))
+  git('merge', '--no-commit', '--no-ff', '--quiet', base)
+  const merging = inspect(['--parts', '--cached', base], cwd)
+  const result = git('commit-tree', git('write-tree'), '-m', 'merge fixture', '-p', head, '-p', base)
+  assert.deepEqual(merging, inspect(['--parts', base, result], cwd))
+  assert.equal(merging.listParts, true)
+  assert.deepEqual(merging.files, report.files)
+  git('merge', '--abort')
   write('a1.txt', 'staged\n')
   write('large.txt', 'b'.repeat(501_000))
   git('add', 'a1.txt', 'large.txt')
@@ -89,4 +96,20 @@ test('compares the branch with the merge base, isolates literal file names and r
   assert.match(staged.files[1].error, /500000/)
   assert.throws(() => inspect(['--help'], cwd), /Usage/)
   assert.throws(() => inspect(['HEAD', 'HEAD', 'HEAD'], cwd), /Usage/)
+})
+
+test('part numbers disambiguate equal basenames, skipped files and overlapping lines', () => {
+  const block = '@@ -800,31 +799,0 @@\n' + ('-' + 'x'.repeat(1000) + '\n').repeat(31)
+  const report = summarize([
+    measure('one/index.tsx', Buffer.from('@@ -1 +1 @@\n-old\n+new\n')),
+    measure('image.bin', Buffer.from('Binary files a/bin and b/bin differ\n')),
+    measure('two/index.tsx', Buffer.from(block)),
+  ])
+  const output = format({ ...report, listParts: true })
+  assert.match(output, /#1 one\/index\.tsx/)
+  assert.match(output, /#2 two\/index\.tsx \[old:800 new:- to old:829 new:-\]/)
+  assert.match(output, /#3 two\/index\.tsx \[old:810 new:- to old:830 new:-\]/)
+  assert.match(output, /#4 \[cross-file\]/)
+  assert.doesNotMatch(output, /xxx/)
+  assert.doesNotMatch(format(report), /#1 one/)
 })

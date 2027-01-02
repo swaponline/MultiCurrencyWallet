@@ -5,10 +5,17 @@ import { BigNumber } from 'bignumber.js'
 import { feeInNativeUnits } from 'common/domain/evmFees'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import ethLikeHelper from 'helpers/ethLikeHelper'
-import utils from 'common/utils'
+import { allowanceInTokens } from 'common/domain/tokenAllowance'
 import { feedback, metamask } from 'helpers'
 import getCoinInfo from 'common/coins/getCoinInfo'
 import isConfiguredToken from './isConfiguredToken'
+
+type AllowanceQuery = {
+  owner: string
+  spender: string
+  contract: string
+  decimals: number
+}
 
 class erc20LikeHelper {
   readonly standard: string // (ex. erc20, bep20, erc20Matic, ...)
@@ -79,30 +86,21 @@ class erc20LikeHelper {
     )
   }
 
-  checkAllowance = async (params: {
-    owner: string
-    spender: string
-    contract: string
-    decimals: number
-  }): Promise<number> => {
-    const { owner, spender, contract, decimals } = params
+  readAllowance = async ({ owner, spender, contract, decimals }: AllowanceQuery): Promise<string> => {
     const Web3 = this.getCurrentWeb3()
-    const tokenContract = new Web3.eth.Contract(TokenAbi, contract, {
-      from: owner,
-    })
+    const token = new Web3.eth.Contract(TokenAbi, contract, { from: owner })
+    const units = await token.methods.allowance(owner, spender).call({ from: owner })
+    return allowanceInTokens(String(units), Number(decimals))
+  }
 
-    let allowanceAmount = 0
-
+  // Existing callers expect a numeric fallback. New checks distinguish a failure from zero.
+  checkAllowance = async (params: AllowanceQuery): Promise<number> => {
     try {
-      allowanceAmount = await tokenContract.methods.allowance(owner, spender).call({ from: owner })
-      allowanceAmount = new BigNumber(
-        utils.amount.formatWithoutDecimals(allowanceAmount, decimals)
-      ).toNumber()
+      return Number(await this.readAllowance(params))
     } catch (error) {
       this.reportError({ error })
+      return 0
     }
-
-    return allowanceAmount
   }
 }
 

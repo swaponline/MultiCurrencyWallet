@@ -47,9 +47,9 @@ export const SWAP_API = {
 }
 
 export const API_GAS_LIMITS = {
-  MAX_PRICE: '30_000',
-  MIN_LIMIT: '100_000',
-  MAX_LIMIT: '11_500_000',
+  MAX_PRICE: 30_000,
+  MIN_LIMIT: 100_000,
+  MAX_LIMIT: 11_500_000,
 }
 
 export const LIQUIDITY_SOURCE_DATA = {

@@ -79,3 +79,37 @@ test('fixed size and supplied inputs avoid reading the current account', async (
   expect(actions.ghost.fetchUnspents).not.toHaveBeenCalled()
   expect(actions.next.fetchUnspents).not.toHaveBeenCalled()
 })
+
+test('the default send includes the admin output and a swap omits it', async () => {
+  const options = { feeRate: 10240, inSatoshis: true }
+  await expect(ghost.estimateFeeValue(options)).resolves.toBe('2630')
+  await expect(ghost.estimateFeeValue({ ...options, method: 'swap' })).resolves.toBe('2300')
+  await expect(next.estimateFeeValue(options)).resolves.toBe('2300')
+  expect(provider).not.toHaveBeenCalled()
+})
+
+test('two-factor and multisig estimates read the right account for the selected coin', async () => {
+  ;(getState as jest.Mock).mockReturnValueOnce({
+    user: { ghostMultisigSMSData: { address: 'ghost-2fa' } },
+  }).mockReturnValueOnce({
+    user: { nextMultisigUserData: { address: 'next-multisig' } },
+  })
+  const options = { feeRate: 10240, inSatoshis: true }
+  await expect(ghost.estimateFeeValue({ ...options, method: 'send_2fa' })).resolves.toBe('3340')
+  await expect(next.estimateFeeValue({ ...options, method: 'send_multisig' })).resolves.toBe('2920')
+  expect(actions.ghost.fetchUnspents).toHaveBeenCalledWith('ghost-2fa')
+  expect(actions.next.fetchUnspents).toHaveBeenCalledWith('next-multisig')
+})
+
+test('zero overrides cannot trigger a fallback quote', async () => {
+  await expect(ghost.estimateFeeValue({ txSize: 0 })).rejects.toThrow('Invalid transaction size')
+  await expect(next.estimateFeeValue({ txSize: 226, feeRate: 0 })).rejects.toThrow('Invalid fee rate')
+  expect(actions.ghost.fetchUnspents).not.toHaveBeenCalled()
+  expect(actions.next.fetchUnspents).not.toHaveBeenCalled()
+  expect(provider).not.toHaveBeenCalled()
+})
+
+test('an invalid remote tier uses the local rate for the requested speed only', async () => {
+  provider.mockResolvedValueOnce({ high_fee_per_kb: '8000', low_fee_per_kb: '545' })
+  await expect(next.estimateFeeRate({ speed: 'slow' })).resolves.toBe(5000)
+})

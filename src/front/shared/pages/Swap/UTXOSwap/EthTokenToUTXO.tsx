@@ -86,14 +86,14 @@ export default class EthTokenToUTXO extends Component<any, any> {
     })
   }
 
-  requestMaxAllowance = () => {
+  requestMaxAllowance = async () => {
     //@ts-ignore: strictNullChecks
     const { sellCurrency, sellAmount, flow } = this.swap
     const { ethTokenSwap } = flow
     const { standard } = ethTokenSwap.options
 
     try {
-      actions[standard].setAllowance({
+      await actions[standard].setAllowance({
         name: sellCurrency,
         to: ethTokenSwap.address, // swap contract address
         targetAllowance: String(sellAmount),
