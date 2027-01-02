@@ -4,7 +4,7 @@ import { withRouter } from 'react-router-dom'
 import actions from 'redux/actions'
 import cssModules from 'react-css-modules'
 import { constants, externalConfig, getCurrencyKey, user } from 'helpers'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import getCoinInfo from 'common/coins/getCoinInfo'
 import styles from '../Styles/default.scss'
 import ownStyles from './ReceiveModal.scss'
@@ -68,7 +68,7 @@ class ReceiveModal extends React.Component<any, any> {
 
     const targetCurrency = getCurrencyKey(currency.toLowerCase(), true)
 
-    const isToken = erc20Like.isToken({ name: currency })
+    const isToken = isConfiguredToken({ name: currency })
     const recieveUrl = (isToken ? '/token' : '') + `/${targetCurrency}/${address}/receive`
 
     const {

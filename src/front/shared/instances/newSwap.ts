@@ -6,7 +6,7 @@ import * as next from 'bitcoinjs-lib'
 import abi from 'human-standard-token-abi'
 import ethLikeHelper from 'common/helpers/ethLikeHelper'
 import EVM_CONTRACTS_ABI from 'common/helpers/constants/EVM_CONTRACTS_ABI'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 
 import config, { initExternalConfig } from 'helpers/externalConfig'
 

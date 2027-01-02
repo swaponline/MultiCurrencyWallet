@@ -1,6 +1,6 @@
 import actions from 'redux/actions'
 import reducers from 'redux/core/reducers'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 
 import { COIN_DATA } from 'swap.app/constants/COINS'
 
@@ -20,7 +20,7 @@ const setTransactions = async (address, name) => {
       name = 'btc'
   }
 
-  if (erc20Like.isToken({ name })) {
+  if (isConfiguredToken({ name })) {
     const tokenStandard = COIN_DATA[name.toUpperCase()].standard.toLowerCase()
     actionName = tokenStandard
   } else {

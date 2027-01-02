@@ -1,7 +1,7 @@
 import { COIN_DATA, COIN_MODEL, COIN_TYPE } from 'swap.app/constants/COINS'
 import helpers from 'helpers'
 import getCoinInfo from 'common/coins/getCoinInfo'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 
 
 const reportAboutProblem = (params) => {

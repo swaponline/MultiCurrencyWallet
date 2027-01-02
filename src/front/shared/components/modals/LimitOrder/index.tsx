@@ -2,7 +2,7 @@ import { Component } from 'react'
 import { FormattedMessage } from 'react-intl'
 import { connect } from 'redaction'
 import { BigNumber } from 'bignumber.js'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 import {
   feedback,
   externalConfig,

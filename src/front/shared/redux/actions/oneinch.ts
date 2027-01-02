@@ -9,7 +9,7 @@ import {
   LimitOrderPredicateCallData,
 } from '@1inch/limit-order-protocol'
 import utils from 'common/utils'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 import { apiLooper, externalConfig, metamask, feedback, quickswap } from 'helpers'
 import { getState } from 'redux/core'
 import actions from 'redux/actions'

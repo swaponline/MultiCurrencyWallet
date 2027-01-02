@@ -11,7 +11,7 @@ import Address from 'components/ui/Address/Address'
 import { AddressFormat } from 'domain/address'
 import metamask from 'helpers/metamask'
 import { Button } from 'components/controls'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import Option from './Option/Option'
 import { links } from 'helpers'
 import { isAllowedCurrency } from 'helpers/user'
@@ -354,11 +354,11 @@ class AddressSelect extends Component<AddressSelectProps, AddressSelectState> {
     const isInternalOptionDisabled =
       role === AddressRole.Send && (!internalBalance || internalBalance === 0)
 
-    const isMetamaskOption = erc20Like.isToken({ name: currency }) || ['ETH', 'BNB', 'MATIC'].includes(ticker) // ToDo: replace at constant
+    const isMetamaskOption = isConfiguredToken({ name: currency }) || ['ETH', 'BNB', 'MATIC'].includes(ticker) // ToDo: replace at constant
 
     // Forbid `Custom address` option when using ethereum/tokens
     // because you need to make a request to the contract
-    const isCustomAddressOption = !erc20Like.isToken({ name: currency })
+    const isCustomAddressOption = !isConfiguredToken({ name: currency })
       && !['ETH', 'BNB', 'MATIC'].includes(ticker) // ToDo: replace at constant
 
     const isUTXOModel = COIN_DATA[ticker] && COIN_DATA[ticker].model === COIN_MODEL.UTXO

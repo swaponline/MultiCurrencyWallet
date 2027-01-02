@@ -38,7 +38,8 @@ import { AddressType, AddressRole } from 'domain/address'
 import { SwapMode } from 'domain/swap'
 import NetworkStatus from 'components/NetworkStatus/NetworkStatus'
 import Orders from './Orders/Orders'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
+import erc20Like from 'helpers/erc20Like'
 import turboSwap from 'common/helpers/turboSwap'
 import Toggle from 'components/controls/Toggle/Toggle'
 import TurboIcon from 'shared/components/ui/TurboIcon/TurboIcon'
@@ -238,7 +239,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     } = this.getAddressesDataByCurrencies({haveCurrency, getCurrency})
 
     this.state = {
-      isTokenSell: erc20Like.isToken({ name: haveCurrency }),
+      isTokenSell: isConfiguredToken({ name: haveCurrency }),
       isPendingTokenApprove: false,
       hasTokenAllowance: false,
       haveCurrency,
@@ -472,7 +473,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { haveCurrency, haveAmount } = this.state
 
     if (prevHaveCurrency !== haveCurrency) {
-      const isTokenSell = erc20Like.isToken({ name: haveCurrency })
+      const isTokenSell = isConfiguredToken({ name: haveCurrency })
 
       this.setState(() => ({
         isTokenSell,

@@ -2,7 +2,7 @@ import React, { Component } from 'react'
 
 import { connect } from 'redaction'
 import actions from 'redux/actions'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import helpers, { constants } from 'helpers'
 import swapsHelper from 'helpers/swaps'
 
@@ -174,7 +174,7 @@ export default class AddOffer extends Component<any, any> {
       ? balance.plus(unconfirmedBalance)
       : balance
 
-    const balanceWithoutFee = !erc20Like.isToken({ name: sellCurrency })
+    const balanceWithoutFee = !isConfiguredToken({ name: sellCurrency })
       ? currentBalance
       : currentBalance.minus(this.state.minimalestAmountForSell)
 
@@ -186,8 +186,8 @@ export default class AddOffer extends Component<any, any> {
   }
 
   isTokenOffer = (sellCurrency, buyCurrency) => {
-    const isTokenSell = erc20Like.isToken({ name: sellCurrency })
-    const isTokenBuy = erc20Like.isToken({ name: buyCurrency })
+    const isTokenSell = isConfiguredToken({ name: sellCurrency })
+    const isTokenBuy = isConfiguredToken({ name: buyCurrency })
 
     this.setState(() => ({
       isTokenBuy,
@@ -196,7 +196,7 @@ export default class AddOffer extends Component<any, any> {
   }
 
   correctMinAmountSell = async (sellCurrency) => {
-    const isToken = erc20Like.isToken({ name: sellCurrency })
+    const isToken = isConfiguredToken({ name: sellCurrency })
 
     if (COINS_WITH_DYNAMIC_FEE.includes(sellCurrency) && !isToken) {
       const minimalestAmountForSell = await helpers[sellCurrency].estimateFeeValue({ method: 'swap', speed: 'fast' })
@@ -208,7 +208,7 @@ export default class AddOffer extends Component<any, any> {
   }
 
   correctMinAmountBuy = async (buyCurrency) => {
-    const isToken = erc20Like.isToken({ name: buyCurrency })
+    const isToken = isConfiguredToken({ name: buyCurrency })
 
     if (COINS_WITH_DYNAMIC_FEE.includes(buyCurrency) && !isToken) {
       const minimalestAmountForBuy = await helpers[buyCurrency].estimateFeeValue({ method: 'swap', speed: 'fast' })
