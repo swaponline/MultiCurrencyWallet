@@ -187,22 +187,13 @@ function InputForm(props: InputFormProps) {
     }
   }, [user.isBalanceFetching])
 
-  const [flagForLazyChanges, setFlagForLazyChanges] = useState(false)
+  const delayedRead = useRef<ReturnType<typeof setTimeout>>()
+  const scheduleRead = (changed: boolean) => {
+    clearTimeout(delayedRead.current)
+    if (changed) delayedRead.current = setTimeout(onInputDataChange, 600)
+  }
 
-  useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-
-    if (flagForLazyChanges) {
-      timeoutId = setTimeout(async () => {
-        await onInputDataChange()
-        setFlagForLazyChanges(false)
-      }, 600)
-    }
-
-    return () => {
-      if (timeoutId) clearTimeout(timeoutId)
-    }
-  }, [flagForLazyChanges])
+  useEffect(() => () => clearTimeout(delayedRead.current), [spendedCurrency?.value, receivedCurrency?.value, isSourceMode])
 
   useEffect(() => {
     onInputDataChange()
@@ -215,9 +206,7 @@ function InputForm(props: InputFormProps) {
   const handleSpendAmount = (value) => {
     setSpendedAmount(value)
 
-    if (!receivedCurrency.notExist && isValidNumber(value) && value !== spendedAmount) {
-      setFlagForLazyChanges(true)
-    }
+    scheduleRead(!receivedCurrency.notExist && isValidNumber(value) && value !== spendedAmount)
 
     // there will be new external data on "every" one of our changes
     // reset the old ones
@@ -227,9 +216,7 @@ function InputForm(props: InputFormProps) {
   const handleReceiveAmount = (value) => {
     setReceivedAmount(value)
 
-    if (isValidNumber(value) && value !== receivedAmount) {
-      setFlagForLazyChanges(true)
-    }
+    scheduleRead(isValidNumber(value) && value !== receivedAmount)
   }
 
   const supportedCurrencies = externalConfig.opts.buyFiatSupported

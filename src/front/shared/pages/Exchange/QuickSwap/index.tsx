@@ -23,6 +23,7 @@ import {
 import { localisedUrl } from 'helpers/locale'
 import actions from 'redux/actions'
 import Link from 'local_modules/sw-valuelink'
+import { createLatestRead } from 'common/helpers/latestRead'
 import { buildApiSwapParams, estimateApiSwapData } from './swapApi'
 import {
   ComponentState,
@@ -69,6 +70,9 @@ const CURRENCY_PLUG = {
 import config from 'helpers/externalConfig'
 
 class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
+  private closed = false
+  private readonly reads = createLatestRead()
+
   constructor(props) {
     super(props)
 
@@ -222,6 +226,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
   
   componentDidMount() {
+    this.closed = false
     this.updateNetwork()
     this.updateServiceFeeData()
   }
@@ -319,6 +324,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   componentWillUnmount() {
+    this.closed = true
+    this.reads.cancel()
     this.clearWindowTimer()
     this.saveOptionsInStorage()
   }
@@ -529,31 +536,39 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   onInputDataChange = async () => {
-    const { activeSection, sourceAction, currentLiquidityPair } = this.state
-
-    await this.updateCurrentPairAddress()
-    await this.checkApprove(Direction.Spend)
-
-    if (
-      activeSection === Sections.Source
-      && sourceAction !== Actions.AddLiquidity
-      && currentLiquidityPair
-    ) {
-      this.resetSwapData()
+    if (this.closed) return
+    this.reads.cancel()
+    const { activeSection, wrongNetwork, network, receivedCurrency, fromWallet, toWallet } = this.state
+    if (wrongNetwork || !network || receivedCurrency?.notExist || !fromWallet || !toWallet) {
+      this.setState({ receivedAmount: '', isPending: false, swapData: undefined, currentLiquidityPair: null })
+      return
     }
 
-    this.setState(() => ({
-      error: null,
-    }))
+    if (activeSection === Sections.Source) {
+      this.setState({ error: null })
+      const { sourceAction, spendedAmount } = this.state
+      return this.reads.run(async current => {
+        await this.updateCurrentPairAddress()
+        if (!current()) return
+        const needApproveA = await this.needsApproval(fromWallet, spendedAmount)
+        if (!current()) return
+        if (sourceAction !== Actions.AddLiquidity && this.state.currentLiquidityPair) this.resetSwapData()
+        await this.processingSourceActions()
+        if (!current()) return
+        const needApproveB = sourceAction === Actions.AddLiquidity
+          && await this.needsApproval(toWallet, this.state.receivedAmount)
+        return { needApproveA, needApproveB }
+      }, result => {
+        if (result) this.setState(result)
+      }, this.reportError)
+    }
 
     if (activeSection === Sections.Aggregator) {
-      await this.fetchApiSwapPrice()
-    } else if (activeSection === Sections.Source) {
-      await this.processingSourceActions()
-      // start approve check only after the received amount request in processingSourceActions()
-      if (activeSection === Sections.Source && sourceAction === Actions.AddLiquidity) {
-        await this.checkApprove(Direction.Receive)
-      }
+      await this.reads.run(
+        () => this.needsApproval(fromWallet, this.state.spendedAmount),
+        needApproveA => this.setState({ needApproveA, error: null }, this.fetchApiSwapPrice),
+        this.reportError,
+      )
     }
   }
 
@@ -906,13 +921,19 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     this.setPending(false)
   }
 
+  private cancelInputRead = () => {
+    if (this.reads.cancel() && this.state.isSourceMode) this.setPending(false)
+  }
+
   setSpendedAmount = (value) => {
+    this.cancelInputRead()
     this.setState(() => ({
       spendedAmount: value,
     }))
   }
 
   setReceivedAmount = (value) => {
+    this.cancelInputRead()
     this.setState(() => ({
       receivedAmount: value,
     }))
@@ -929,63 +950,38 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     this.resetReceivedAmount()
   }
 
-  switchUniV3SourcePool = (fee, poolAddress) => {
-    this.setState(() => ({
+  switchUniV3SourcePool = (fee: number, poolAddress: string) => {
+    this.setState({
       uniV3ActivePoolFee: fee,
       currentLiquidityPair: poolAddress,
-    }), () => {
-      console.log('>>> UPDATE DATA ON FEE CHANGE')
-      this.onInputDataChange()
+      receivedAmount: '',
+    }, this.onInputDataChange)
+  }
+
+  private getApprovalTarget(): string | undefined {
+    const { network, isSourceMode, useUniSwapV3 } = this.state
+    if (!network) return
+    const chainId = network.networkVersion
+    if (!isSourceMode) {
+      const spender = SWAP_API[chainId]?.spender
+      return spender && externalConfig.swapContract[spender]
+    }
+    const v3 = useUniSwapV3 && this.getHasUniSwapV3()
+    return v3 ? v3.router : LIQUIDITY_SOURCE_DATA[chainId]?.router
+  }
+
+  private needsApproval = async (wallet: IUniversalObj, amount: string) => {
+    if (!wallet.isToken || !wallet.address || !amount) return false
+    const spender = this.getApprovalTarget()
+    if (!spender) throw new Error('Missing approval target')
+    const allowance = await erc20Like[wallet.standard].checkAllowance({
+      contract: wallet.contractAddress, owner: wallet.address, decimals: wallet.decimals, spender,
     })
-    
-  }
-  
-  checkApprove = async (direction) => {
-    const { network, isSourceMode, spendedAmount, receivedAmount, fromWallet, toWallet, useUniSwapV3 } = this.state
-    const hasUniSwapV3 = this.getHasUniSwapV3()
-
-    let amount = spendedAmount
-    let wallet = fromWallet
-
-    if (direction === Direction.Receive) {
-      amount = receivedAmount
-      wallet = toWallet
-    }
-
-    let spender: `0x${number}` = isSourceMode
-      ? LIQUIDITY_SOURCE_DATA[network.networkVersion]?.router
-      : externalConfig.swapContract[SWAP_API[network.networkVersion].spender]
-
-    if (hasUniSwapV3 && useUniSwapV3) {
-      spender = config?.UNISWAP_V3_CONTRACTS[network.networkVersion]?.router
-    }
-
-    if (!wallet.isToken) {
-      this.setNeedApprove(direction, false)
-    } else {
-      const { standard, address, contractAddress, decimals } = wallet
-      const allowance = await erc20Like[standard].checkAllowance({
-        contract: contractAddress,
-        owner: address,
-        decimals,
-        spender,
-      })
-
-      if (amount) {
-        this.setNeedApprove(direction, new BigNumber(amount).isGreaterThan(allowance))
-      }
-    }
-  }
-
-  setNeedApprove = (direction, value) => {
-    if (direction === Direction.Spend) {
-      this.setState(() => ({ needApproveA: value }))
-    } else {
-      this.setState(() => ({ needApproveB: value }))
-    }
+    return new BigNumber(amount).isGreaterThan(allowance)
   }
 
   selectCurrency = (params) => {
+    this.cancelInputRead()
     const { direction, value } = params
     const { spendedCurrency, receivedCurrency } = this.state
 
@@ -996,6 +992,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       this.setState(
         () => ({
           spendedCurrency: value,
+          receivedAmount: '',
         }),
         this.updateSpendedSide,
       )
@@ -1005,6 +1002,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       this.setState(
         () => ({
           receivedCurrency: value,
+          receivedAmount: '',
         }),
         this.updateReceivedSide,
       )
@@ -1043,6 +1041,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   flipCurrency = () => {
+    this.cancelInputRead()
     const { currencies, fromWallet, spendedCurrency, receivedCurrency, toWallet, wrongNetwork } =      this.state
 
     if (wrongNetwork || receivedCurrency.notExist) return
@@ -1053,6 +1052,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       () => ({
         fromWallet: toWallet,
         spendedCurrency: receivedCurrency,
+        receivedAmount: '',
         receivedList,
         toWallet: fromWallet,
         receivedCurrency: spendedCurrency,
@@ -1133,6 +1133,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   openAggregatorSection = () => {
+    this.cancelInputRead()
     this.setState(() => ({
       activeSection: Sections.Aggregator,
       isSourceMode: false,
@@ -1141,6 +1142,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   openSourceSection = () => {
+    this.cancelInputRead()
     this.setState(() => ({
       activeSection: Sections.Source,
       sourceAction: Actions.Swap,
@@ -1151,12 +1153,14 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   openSettingsSection = () => {
+    this.cancelInputRead()
     this.setState(() => ({
       activeSection: Sections.Settings,
     }))
   }
 
   setAction = (type) => {
+    this.cancelInputRead()
     this.resetSwapData()
 
     this.setState(() => ({
@@ -1400,6 +1404,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
                   />
 
                   <Footer
+                    approvalTarget={this.getApprovalTarget()}
                     history={history}
                     parentState={this.state}
                     isSourceMode={isSourceMode}
