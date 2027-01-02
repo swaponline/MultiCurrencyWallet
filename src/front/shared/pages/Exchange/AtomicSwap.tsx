@@ -537,7 +537,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const feeBuyWallet = actions.core.getWallet({ currency: pairFees.buy.coin })
     const feeSellWallet = actions.core.getWallet({ currency: pairFees.sell.coin })
 
-    const balances = {}
+    const balances: Record<string, number> = {}
     balances[`${buyCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(buyWallet)
     balances[`${sellCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(sellWallet)
 
@@ -556,24 +556,8 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     this.setState(() => ({
       isPending: false,
       balances,
+      haveBalance: Object.values(balances).some(amount => amount > 0),
     }))
-
-    this.checkBalanceOnAllCurrency()
-  }
-
-  checkBalanceOnAllCurrency() {
-    const { balances } = this.state
-
-    if (Object.keys(balances).length) {
-      for (let currency in balances) {
-        if (balances[currency] > 0) {
-          this.setState({
-            haveBalance: true,
-          })
-          break
-        }
-      }
-    }
   }
 
   componentWillUnmount() {
