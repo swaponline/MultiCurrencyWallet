@@ -1,7 +1,9 @@
+import { transactionId as getTx } from 'common/domain/utxoTransfer'
+import { sendBitcore } from './bitcoreTransfer'
+import type { Payment } from './bitcoreTransfer'
 import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
-import { BigNumber } from 'bignumber.js'
 import * as bitcoin from 'bitcoinjs-lib'
 import * as bip32 from 'bip32'
 import * as bip39 from 'bip39'
@@ -75,8 +77,6 @@ const getPrivateKeyByAddress = (address) => {
   } = getState()
 
   if (oldAddress === address) return privateKey
-  //@ts-ignore
-  if (mnemonicAddress === address) return mnemonicKey
 }
 
 const login = (
@@ -123,18 +123,6 @@ const login = (
   return privateKey
 }
 
-
-const getTx = (txRaw) => {
-  if (txRaw
-    && txRaw.getId
-    //@ts-ignore
-    && txRaw.getId instanceof 'function'
-  ) {
-    return txRaw.getId()
-  } else {
-    return txRaw
-  }
-}
 
 const getTxRouter = (txId) => `/next/tx/${txId}`
 
@@ -346,56 +334,35 @@ const getTransaction = (address: string = ``, ownType: string = ``) =>
       })
   })
 
-//@ts-ignore
-const send = ({ from, to, amount, feeValue, speed } = {}) => {
-
-  return new Promise(async (ready) => {
-    const networks = bitcore.Networks
-    const nextNetwork = {
-      name: 'next-mainnet',
-      alias: 'next-mainnet',
-      pubkeyhash: 0x4b,
-      privatekey: 0x80,
-      scripthash: 0x05,
-      xpubkey: 0x0488B21E,
-      xprivkey: 0x0488ADE4,
-      networkMagic: 0xcbe4d0a1,
-      port: 7078,
-      dnsSeeds: [
-        config.api.nextExplorer,
-      ]
+const send = ({ from, to, amount }: Payment) => sendBitcore({ from, to, amount }, {
+  getPrivateKey: getPrivateKeyByAddress,
+  fetchUnspents,
+  serialize: (wif, inputs, satoshis) => {
+    // NEXT and Bitcoin share a WIF prefix. Check NEXT address versions here,
+    // then pass the same hashes and script types to Bitcore without changing its registry.
+    const { pubKeyHash, scriptHash, wif: prefix } = next.network
+    const network = bitcore.Networks.get(prefix, 'privatekey')
+    if (!network) throw new Error('Missing NEXT signing network')
+    const key = new bitcore.PrivateKey(wif, network)
+    const change = key.toAddress()
+    if (bitcoin.address.toBase58Check(change.hashBuffer, pubKeyHash) !== from) {
+      throw new Error('NEXT sender mismatch')
     }
-    networks.add(nextNetwork)
-
-    const bitcoreNextNetwork = networks.get('next-mainnet', 'name')
-
-    const bitcoinNetwork = networks.get('livenet', 'name')
-    // need remove because of bitcore.PrivateKey() use 'privatekey' key to get network
-    // for validation and bitcoin.livenet.privatekey === nextNetwork.privatekey
-    networks.remove(bitcoinNetwork)
-
-    const privKeyWIF = getPrivateKeyByAddress(from)
-    const privateKey = new bitcore.PrivateKey(privKeyWIF, bitcoreNextNetwork)
-    const publicKey = bitcore.PublicKey.fromPrivateKey(privateKey)
-    const addressFrom = new bitcore.Address(publicKey, bitcoreNextNetwork)
-
-    const unspents: bitcore.Transaction.UnspentOutput[] = await fetchUnspents(from) || []
-    const amountSat = new BigNumber(String(amount)).multipliedBy(1e8).integerValue().toNumber()
-
-    const transaction = new bitcore.Transaction()
-      .from(unspents)
-      .to(to, amountSat)
-      .change(addressFrom)
-      .sign(privateKey)
-
-    const rawTx = String(transaction.serialize())
-    const broadcastAnswer: any = await broadcastTx(rawTx)
-    const txid = broadcastAnswer.raw
-
-    ready(txid)
-  })
-}
-
+    const { hash, version } = bitcoin.address.fromBase58Check(to)
+    if (version !== pubKeyHash && version !== scriptHash) throw new Error('Invalid NEXT recipient')
+    const recipient = new bitcore.Address(hash, network, version === pubKeyHash ? 'pubkeyhash' : 'scripthash')
+    return new bitcore.Transaction()
+      .from(inputs.map(input => new bitcore.Transaction.UnspentOutput(input)))
+      .to(recipient, satoshis)
+      .change(change)
+      .sign(key)
+      .serialize()
+  },
+  broadcast: async raw => {
+    const reply = await broadcastTx(raw)
+    return reply && typeof reply === 'object' && 'raw' in reply ? reply.raw : undefined
+  },
+})
 
 const fetchUnspents = (address) => nextUtils.fetchUnspents({
   address,
