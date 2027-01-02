@@ -1,4 +1,4 @@
-import { getByteCount } from 'common/domain/utxoSize'
+import { getBtcMultisigSize, getByteCount } from 'common/domain/utxoSize'
 import { createUtxoFees } from 'common/domain/utxoFees'
 
 function setup(hasAdminFee = false) {
@@ -32,6 +32,15 @@ test('accounts for variable length counts and rejects malformed inputs', () => {
   expect(() => bytes(0.5)).toThrow(RangeError)
   expect(() => getByteCount({ 'MULTISIG-P2SH': 1 }, {})).toThrow('invalid input')
   expect(() => getByteCount({}, { unknown: 1 })).toThrow('invalid output')
+})
+
+test('BTC counts change and duplicate output types for both multisig methods', () => {
+  const outputs = { recipient: 'P2SH', admin: 'P2SH' }
+  expect(getBtcMultisigSize({ ...outputs, method: 'send_multisig', txIn: 4 }))
+    .toBe(getByteCount({ 'MULTISIG-P2SH:2-2': 1 }, { P2SH: 3 }))
+  expect(getBtcMultisigSize({ method: 'send_2fa', txIn: 4, recipient: 'P2WPKH' }))
+    .toBe(getByteCount({ 'MULTISIG-P2SH:2-3': 4 }, { P2SH: 1, P2WPKH: 1 }))
+  expect(() => getBtcMultisigSize({ method: 'send_2fa', ...outputs })).toThrow('Missing input count')
 })
 
 test('fixed size and supplied unspent outputs avoid external requests', async () => {

@@ -1,7 +1,7 @@
 import apiLooper from '../apiLooper'
 import { BigNumber } from 'bignumber.js'
 import * as bitcoin from 'bitcoinjs-lib'
-import { getByteCount } from 'common/domain/utxoSize'
+import { getBtcMultisigSize } from 'common/domain/utxoSize'
 import { isLegacyUtxoAddress } from 'common/domain/address'
 import constants from 'common/helpers/constants'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
@@ -806,74 +806,29 @@ type CalculateTxSizeParams = {
 }
 
 const calculateTxSize = async (params: CalculateTxSizeParams) => {
-  let {
-    txIn,
-    txOut,
-    method = 'send',
-    fixed,
-    toAddress,
-    serviceFee,
-    address,
-  } = params
-
+  const { txIn, txOut, method = 'send', fixed, toAddress, serviceFee, address } = params
   const { TRANSACTION } = constants
   const defaultTxSize = DEFAULT_CURRENCY_PARAMETERS.btc.size[method]
+  if (fixed) return defaultTxSize
 
-  let txSize = defaultTxSize
-
-  if (fixed) {
-    return txSize
+  if (method === 'send_multisig' || method === 'send_2fa') {
+    return getBtcMultisigSize({
+      method,
+      txIn,
+      recipient: toAddress ? getAddressType(toAddress) : AddressType.p2pkh,
+      admin: serviceFee ? getAddressType(serviceFee.address) : undefined,
+    })
   }
-  const fromAddressType = address ? getAddressType(address) : "P2PKH";
 
-  // general formula
-  // (<one input size> × <number of inputs>) + (<one output size> × <number of outputs>) + <tx size>
-  //@ts-ignore: strictNullChecks
-  if (txIn > 0) {
-    txSize =
-    //@ts-ignore: strictNullChecks
-    txIn * TRANSACTION[`${fromAddressType}_IN_SIZE`] +
-    //@ts-ignore: strictNullChecks
+  if (txIn === undefined || txIn === 0) return defaultTxSize
+  if (txIn < 0 || !Number.isSafeInteger(txIn) ||
+      txOut === undefined || txOut < 0 || !Number.isSafeInteger(txOut)) {
+    throw new RangeError('Invalid input or output count')
+  }
+  const fromAddressType = address ? getAddressType(address) : AddressType.p2pkh
+  return txIn * TRANSACTION[`${fromAddressType}_IN_SIZE`] +
     txOut * TRANSACTION.P2PKH_OUT_SIZE +
-    //@ts-ignore: strictNullChecks
     (TRANSACTION.TX_SIZE + txIn - txOut)
-  }
-
-  if (method === 'send_multisig') {
-    let outputs = {
-      'P2SH': 1,
-    }
-    const toAddressType = toAddress ? getAddressType(toAddress) : "P2PKH";
-    outputs[toAddressType] = ++outputs[toAddressType] || 1;
-
-    if (serviceFee) {
-      const adminAddressType = getAddressType(serviceFee.address);
-      outputs[adminAddressType] = ++outputs[adminAddressType] || 1;
-    }
-    txSize = getByteCount(
-      { 'MULTISIG-P2SH:2-2': 1 },
-      outputs
-    )
-  }
-
-  if (method === 'send_2fa') {
-    let outputs = {
-      'P2SH': 1,
-    }
-    const toAddressType = toAddress ? getAddressType(toAddress) : "P2PKH";
-    outputs[toAddressType] = ++outputs[toAddressType] || 1;
-
-    if (serviceFee) {
-      const adminAddressType = getAddressType(serviceFee.address);
-      outputs[adminAddressType] = ++outputs[adminAddressType] || 1;
-    }
-    txSize = getByteCount(
-      { 'MULTISIG-P2SH:2-3': txIn },
-      outputs
-    )
-  }
-
-  return txSize
 }
 
 

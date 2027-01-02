@@ -63,3 +63,22 @@ export function getByteCount(inputCounts: Counts, outputCounts: Counts): number 
   totalWeight += (varIntLength(inputCount) + varIntLength(outputCount)) * 4
   return Math.ceil(totalWeight / 4)
 }
+
+type MultisigSize = {
+  method: 'send_multisig' | 'send_2fa'
+  txIn?: number
+  recipient: string
+  admin?: string
+}
+
+export function getBtcMultisigSize({ method, txIn, recipient, admin }: MultisigSize) {
+  const changeAndPayments: Record<string, number> = { P2SH: 1 }
+  for (const type of [recipient, admin]) {
+    if (type !== undefined) changeAndPayments[type] = (changeAndPayments[type] ?? 0) + 1
+  }
+  if (method === 'send_multisig') {
+    return getByteCount({ 'MULTISIG-P2SH:2-2': 1 }, changeAndPayments)
+  }
+  if (txIn === undefined) throw new RangeError('Missing input count for a two-factor transfer')
+  return getByteCount({ 'MULTISIG-P2SH:2-3': txIn }, changeAndPayments)
+}
