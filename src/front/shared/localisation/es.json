@@ -3927,6 +3927,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "Cotización no disponible",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "No se pudieron cargar las comisiones o los saldos. Actualiza los datos.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "Actualizar comisiones y saldos",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "Los intercambios no están disponibles temporalmente para algunas direcciones externas.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "Tasa de minado",
     "files": [

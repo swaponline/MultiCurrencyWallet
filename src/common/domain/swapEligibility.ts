@@ -35,7 +35,7 @@ type SwapInput = {
 export type SwapBlocker =
   | 'unsupportedAddress' | 'wrongNetwork' | 'missingAmount'
   | 'missingSource' | 'connectSource' | 'missingDestination' | 'connectDestination'
-  | 'missingExternalDestination' | 'noOffers' | 'feesPending' | 'lowAmount'
+  | 'missingExternalDestination' | 'noOffers' | 'feesPending' | 'feesUnavailable' | 'lowAmount'
   | 'insufficientFunds' | 'missingQuote' | 'waitingForPeer'
 
 const supportedTypes = [AddressType.Internal, AddressType.Metamask, AddressType.Custom]
@@ -74,7 +74,8 @@ export function getSwapBlocker(
   const blocker = addressBlocker(input, connected)
   if (blocker) return blocker
   if (input.isNonOffers) return 'noOffers'
-  if (input.isPending || !pairFees) return 'feesPending'
+  if (input.isPending) return 'feesPending'
+  if (!pairFees) return 'feesUnavailable'
   if (feeConsumesAmount(input)) return 'lowAmount'
 
   if (fromAddress.type !== AddressType.Custom) {

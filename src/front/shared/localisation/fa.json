@@ -4103,6 +4103,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "قیمت در دسترس نیست",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "بارگیری کارمزدها یا موجودی‌ها ممکن نشد. لطفاً اطلاعات را به‌روزرسانی کنید.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "به‌روزرسانی کارمزدها و موجودی‌ها",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "تبادل برای برخی از آدرس‌های خارجی موقتاً در دسترس نیست.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "کارمزد ماینر",
     "files": [

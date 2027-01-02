@@ -31,7 +31,7 @@ test('tokens use their own balance while fees are paid in the native coin', () =
 
 test('pending fees, missing amounts, absent offers and peer wait all block submission', () => {
   expect(getSwapBlocker({ ...swap, isPending: true }, 1, false, false)).toBe('feesPending')
-  expect(getSwapBlocker({ ...swap, pairFees: false }, 1, false, false)).toBe('feesPending')
+  expect(getSwapBlocker({ ...swap, pairFees: false }, 1, false, false)).toBe('feesUnavailable')
   expect(getSwapBlocker({ ...swap, haveAmount: '' }, 1, false, false)).toBe('missingAmount')
   expect(getSwapBlocker({ ...swap, getAmount: 0 }, 1, false, false)).toBe('missingQuote')
   expect(getSwapBlocker({ ...swap, isNonOffers: true }, 1, false, false)).toBe('noOffers')

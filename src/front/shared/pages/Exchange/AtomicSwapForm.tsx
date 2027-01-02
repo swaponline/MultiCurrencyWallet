@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { BigNumber } from 'bignumber.js'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import CSSModules from 'react-css-modules'
 import { AddressType, AddressRole } from 'domain/address'
 import { feeConsumesAmount, getSwapBlocker } from 'domain/swapEligibility'
@@ -99,6 +99,7 @@ const blockedLabels: Record<SwapBlocker, ReactElement> = {
   missingExternalDestination: <FormattedMessage id="enterToAddress" defaultMessage="Enter Destination wallet" />,
   noOffers: <FormattedMessage id="noOffers" defaultMessage="No Offers" />,
   feesPending: <FormattedMessage id="Table96" defaultMessage="Loading..." />,
+  feesUnavailable: <FormattedMessage id="ExchangeQuoteUnavailable" defaultMessage="Quote unavailable" />,
   lowAmount: <FormattedMessage id="lowAmount" defaultMessage="Low amount" />,
   insufficientFunds: <FormattedMessage id="enterLesserAmount" defaultMessage='Enter lesser amount to "You send"' />,
   missingQuote: <FormattedMessage id="errorWithGetAmount" defaultMessage='"You get" no more than 0' />,
@@ -106,6 +107,7 @@ const blockedLabels: Record<SwapBlocker, ReactElement> = {
 }
 
 function AtomicSwapForm(props: FormProps) {
+  const intl = useIntl()
   const {
     values, currencies, activeFiat, addSelectedItems, sellBalance, buyBalance,
     connected, wrongNetwork, onSwitchNetwork, isTurboAllowed, liquidityUrl,
@@ -138,7 +140,7 @@ function AtomicSwapForm(props: FormProps) {
 
   const haveFiat = new BigNumber(exHaveRate).times(haveAmount).dp(2, BigNumber.ROUND_CEIL)
   const getFiat = new BigNumber(exGetRate).times(getAmount).dp(2, BigNumber.ROUND_CEIL)
-  const fiatFeeCalculation = pairFees
+  const fiatFeeCalculation = pairFees && pairFees.buyExRate > 0 && pairFees.sellExRate > 0
     ? new BigNumber(pairFees.buyExRate)
         .times(pairFees.buy.fee)
         .plus(new BigNumber(pairFees.sellExRate).times(pairFees.sell.fee))
@@ -312,7 +314,10 @@ function AtomicSwapForm(props: FormProps) {
 
           {blocker === 'unsupportedAddress' && (
             <p styleName="error">
-              The exchange is temporarily disabled for some external addresses (under maintenance)
+              <FormattedMessage
+                id="ExchangeExternalAddressUnsupported"
+                defaultMessage="Swaps are temporarily unavailable for some external addresses."
+              />
             </p>
           )}
         </div>
@@ -341,19 +346,26 @@ function AtomicSwapForm(props: FormProps) {
               </span>
               &nbsp;
 
-              {isPending || !pairFees ? (
-                <span>
-                  <InlineLoader />
-                </span>
-              ) : (
+              {isPending ? (
+                <InlineLoader />
+              ) : pairFees ? (
                 <span>
                   {pairFees.sell.fee} {pairFees.sell.coin} + {pairFees.buy.fee} {pairFees.buy.coin}
-                  {' ≈ '}
-                  {fiatFeeCalculation > 0 ? <>${fiatFeeCalculation}</> : 0}
-                  {' '}
+                  {fiatFeeCalculation > 0 && (
+                    <>{' ≈ '}{activeFiat === 'USD' ? `$${fiatFeeCalculation}` : `${fiatFeeCalculation} ${activeFiat}`}</>
+                  )}
+                </span>
+              ) : (
+                <span role="alert">
+                  <FormattedMessage id="ExchangeQuoteRetry" defaultMessage="Could not load fees or balances. Please refresh." />
                 </span>
               )}
               <button
+                type="button"
+                aria-label={intl.formatMessage({
+                  id: 'ExchangeRefreshFees',
+                  defaultMessage: 'Refresh fees and balances',
+                })}
                 className="fas fa-sync-alt"
                 styleName="minerFeeUpdateBtn"
                 onClick={props.onRefreshFees}

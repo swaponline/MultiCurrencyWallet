@@ -34,6 +34,7 @@ import type { SwapAddress } from 'domain/swapEligibility'
 import { SwapMode } from 'domain/swap'
 import { selectOffer, type Offer } from 'common/domain/offers'
 import Orders from './Orders/Orders'
+import { createQuoteLoader } from './atomicQuote'
 import AtomicSwapForm, { type AtomicFormValues, type CurrencyOption } from './AtomicSwapForm'
 import isConfiguredToken from 'helpers/isConfiguredToken'
 import erc20Like from 'helpers/erc20Like'
@@ -114,7 +115,14 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
   }
 
   timer: boolean
-  fiatRates: { [key: string]: number }
+  private quoteLoader = createQuoteLoader({
+    fees: getPairFees,
+    balance: async currency => {
+      const wallet = actions.core.getWallet({ currency })
+      return wallet?.address ? actions.core.fetchWalletBalance(wallet) : 0
+    },
+    rate: currency => this.fetchFiatExRate(currency),
+  })
   onRequestAnswer: (newOrder: IUniversalObj, isAccepted: boolean) => void
   private _unwatchAccount: (() => void) | null = null
 
@@ -153,7 +161,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       match,
     } = props
 
-    this.fiatRates = {}
     this.onRequestAnswer = (newOrder, isAccepted) => {}
 
     const isRootPage = history.location.pathname === '/'
@@ -418,13 +425,22 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
 
     this._unwatchAccount = watchAccount(wagmiConfig, {
-      onChange: () => this.fetchPairFeesAndBalances(),
+      onChange: () => this.fetchPairFeesAndBalances(true),
     })
   }
 
   componentDidUpdate(prevProps, prevState) {
     const { haveCurrency: prevHaveCurrency } = prevState
     const { haveCurrency, haveAmount } = this.state
+
+    if (
+      prevHaveCurrency !== haveCurrency ||
+      prevState.getCurrency !== this.state.getCurrency ||
+      prevProps.activeFiat !== this.props.activeFiat
+    ) {
+      this.fetchPairFeesAndBalances()
+      this.getFiatBalance()
+    }
 
     if (prevHaveCurrency !== haveCurrency) {
       const isTokenSell = isConfiguredToken({ name: haveCurrency })
@@ -472,7 +488,13 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { currencies } = this.props
     const currencyNames = currencies.map(({ name }) => name)
 
-    await actions.user.getInfoAboutCurrency(currencyNames)
+    try {
+      await actions.user.getInfoAboutCurrency(currencyNames)
+      if (this._mounted) await this.getFiatBalance()
+    } catch {
+      // Fiat conversion is optional. Crypto amounts and the fee retry control stay available.
+      console.warn('Exchange: fiat prices are unavailable')
+    }
   }
 
   getBalance(currency) {
@@ -481,88 +503,22 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     return balances && balances[currency.toUpperCase()] ? balances[currency.toUpperCase()] : 0
   }
 
-  fetchPairFeesAndBalances = async () => {
-    await this.fetchPairFees()
-    await this.fetchBalances()
+  fetchPairFeesAndBalances = (updateCacheValue = false) => {
+    const { haveCurrency, getCurrency } = this.state
+    this.setState({ isPending: true, pairFees: false, balances: false, haveBalance: false })
+    this.quoteLoader.load(
+      { sellCurrency: haveCurrency, buyCurrency: getCurrency, updateCacheValue },
+      quote => this.setState({ ...quote, isPending: false }),
+      () => this.setState({ isPending: false })
+    )
   }
 
-  updateFees = () => {
-    const updateCacheValue = true
-
-    this.fetchPairFees(updateCacheValue)
-  }
-
-  fetchPairFees = async (updateCacheValue = false): Promise<void> => {
-    const {
-      haveCurrency: sell,
-      getCurrency: buy,
-    } = this.state
-
-    this.setState(() => ({ isPending: true }))
-
-    const pairFees = await getPairFees({
-      sellCurrency: sell,
-      buyCurrency: buy,
-      updateCacheValue,
-    })
-
-    const buyExRate = await this.fetchFiatExRate(pairFees.buy.coin)
-    const sellExRate = await this.fetchFiatExRate(pairFees.sell.coin)
-
-    if (!this._mounted) return
-
-    this.setState(() => ({
-      isPending: false,
-      pairFees: {
-        ...pairFees,
-        buyExRate,
-        sellExRate,
-      }
-    }))
-  }
-
-  fetchBalances = async (): Promise<void> => {
-    const {
-      haveCurrency: sellCurrency,
-      getCurrency: buyCurrency,
-      pairFees,
-    } = this.state
-
-    if (!pairFees || !this._mounted) return
-
-    this.setState(() => ({ isPending: true }))
-
-    const buyWallet = actions.core.getWallet({ currency: buyCurrency })
-    const sellWallet = actions.core.getWallet({ currency: sellCurrency })
-    const feeBuyWallet = actions.core.getWallet({ currency: pairFees.buy.coin })
-    const feeSellWallet = actions.core.getWallet({ currency: pairFees.sell.coin })
-
-    const balances: Record<string, number> = {}
-    balances[`${buyCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(buyWallet)
-    balances[`${sellCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(sellWallet)
-
-    if (balances[`${feeBuyWallet.currency}`] === undefined) {
-      balances[`${feeBuyWallet.currency}`] = await actions.core.fetchWalletBalance(
-        feeBuyWallet
-      )
-    }
-
-    if (balances[`${feeSellWallet.currency}`] === undefined) {
-      balances[`${feeSellWallet.currency}`] = await actions.core.fetchWalletBalance(
-        feeSellWallet
-      )
-    }
-
-    this.setState(() => ({
-      isPending: false,
-      balances,
-      haveBalance: Object.values(balances).some(amount => amount > 0),
-    }))
-  }
+  updateFees = () => this.fetchPairFeesAndBalances(true)
 
   componentWillUnmount() {
     this.updateExchangeSettings()
     this._mounted = false
+    this.quoteLoader.cancel()
     this.timer = false
 
     if (this._unwatchAccount) {
@@ -650,32 +606,24 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
   }
 
-  fetchFiatExRate = async (coin) => {
-    const { activeFiat } = this.props
-
+  fetchFiatExRate = async (coin: string): Promise<number> => {
     try {
-      if (this.fiatRates[coin]) {
-        return this.fiatRates[coin]
-      } else {
-        const exRate = await actions.user.getExchangeRate(coin, activeFiat)
-        this.fiatRates[coin] = exRate
-        return exRate
-      }
-    } catch (error) {
-      this.reportError(error, `Cryptonator offline: Fail fetch ${coin} exRate for fiat ${activeFiat}`)
+      const rate = await actions.user.getExchangeRate(coin, this.props.activeFiat)
+      return Number.isFinite(rate) && rate > 0 ? rate : 0
+    } catch {
       return 0
     }
   }
 
   getFiatBalance = async (): Promise<void> => {
     const { haveCurrency, getCurrency } = this.state
-
-    const exHaveRate = await this.fetchFiatExRate(haveCurrency)
-    const exGetRate = await this.fetchFiatExRate(getCurrency)
-    this.setState({
-      exHaveRate,
-      exGetRate,
-    })
+    const [exHaveRate, exGetRate] = await Promise.all([
+      this.fetchFiatExRate(haveCurrency),
+      this.fetchFiatExRate(getCurrency),
+    ])
+    if (this._mounted && haveCurrency === this.state.haveCurrency && getCurrency === this.state.getCurrency) {
+      this.setState({ exHaveRate, exGetRate })
+    }
   }
 
   createOffer = async () => {
@@ -702,7 +650,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       blockchain: buyBlockchain,
     } = getCoinInfo(buyCurrency)
     const { pairFees, balances } = this.state
-    if (!pairFees || !balances) return false
+    if (!pairFees || !balances || this.state.isPending) return false
 
     const isUserSellToken = sellWallet.isToken
     const isUserBuyToken = buyWallet.isToken
@@ -1187,12 +1135,11 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       this.getAddressesDataByCurrencies({ haveCurrency, getCurrency })
 
     this.setState(
-      { haveCurrency, haveType, fromAddress, getCurrency, getType, toAddress, pairFees: false },
+      { haveCurrency, haveType, fromAddress, getCurrency, getType, toAddress },
       () => {
         const { haveCurrency, haveType, getCurrency, getType } = this.state
         this.setDefaultCurrencyType(haveCurrency.toUpperCase(), haveType)
         this.setDefaultCurrencyType(getCurrency.toUpperCase(), getType)
-        this.fetchPairFeesAndBalances()
         this.changeUrl(haveCurrency, getCurrency)
         actions.analytics.dataEvent({
           action: 'exchange-click-selector',
@@ -1231,7 +1178,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       getType,
       exHaveRate,
       exGetRate,
-      pairFees,
       fromAddress,
       toAddress,
     } = this.state
@@ -1260,15 +1206,8 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
         getType: haveType,
         exHaveRate: exGetRate,
         exGetRate: exHaveRate,
-        pairFees: pairFees && {
-          ...pairFees,
-          buy: pairFees.sell,
-          sell: pairFees.buy,
-          have: pairFees.get,
-          get: pairFees.have,
-          buyExRate: pairFees.sellExRate,
-          sellExRate: pairFees.buyExRate,
-        },
+        pairFees: false,
+        isPending: true,
         fromAddress: source,
         toAddress: fromAddress,
       },
@@ -1277,7 +1216,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
           action: 'exchange-click-selector',
           label: `${haveCurrency}-to-${getCurrency}`,
         })
-        this.fetchPairFeesAndBalances()
         this.checkPair()
       }
     )
@@ -1310,22 +1248,9 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const dropDownCurrencies = actions.pairs.selectPairPartial(checkingValue)
     const check = dropDownCurrencies.map((item) => item.value).includes(getCurrency)
 
-    this.getFiatBalance()
-
     if (dropDownCurrencies.length && (!check || getCurrency === checkingValue)) {
-      this.chooseCurrencyToRender(dropDownCurrencies)
+      this.selectCurrency('get', dropDownCurrencies[0].value)
     }
-  }
-
-  chooseCurrencyToRender = (selected) => {
-    this.setState(
-      () => ({
-        getCurrency: selected[0].value,
-      }),
-      () => {
-        this.getFiatBalance()
-      }
-    )
   }
 
   goDeclimeFaq = () => {
