@@ -204,10 +204,13 @@ class EthLikeAction {
     return data.privateKey
   }
 
-  getBalance = (): Promise<number> => {
+  getBalance = (): Promise<number | undefined> => {
     const address = metamask.isEnabled() && metamask.isConnected()
       ? metamask.getAddress()
-      : getState().user[`${this.tickerKey}Data`].address
+      : getState().user[`${this.tickerKey}Data`]?.address
+
+    // QuickSwap can mount before an internal or connected wallet exists.
+    if (!address) return Promise.resolve(undefined)
 
     const balanceInCache = cacheStorageGet('currencyBalances', `${this.tickerKey}_${address}`)
 

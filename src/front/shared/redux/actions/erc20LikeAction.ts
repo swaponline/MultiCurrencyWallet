@@ -171,6 +171,8 @@ class Erc20LikeAction {
     if(metamask.isConnected() && !metamask.isAvailableNetworkByCurrency(tokenKey)) return
 
     const address = (ownAddress) ? ownAddress : metamask.isConnected() ? metamask.getAddress() : ownerAddress
+    if (!address) return
+
     const balanceInCache = cacheStorageGet('currencyBalances', `token_${tokenKey}_${address}`)
 
     if (balanceInCache !== false) {
