@@ -5457,6 +5457,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Ausgabenlimit erneut prüfen",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Etwas ist schief gelaufen. Versuchen Sie es später erneut",
     "files": [

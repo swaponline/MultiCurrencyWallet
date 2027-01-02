@@ -5418,6 +5418,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Проверить разрешение ещё раз",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Что-то пошло не так. Повторите попытку позже",
     "files": [

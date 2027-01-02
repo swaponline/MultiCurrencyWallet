@@ -5421,6 +5421,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "토큰 사용 한도 다시 확인",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "무언가 잘못 되었습니다. 잠시 후 다시 시도하세요.",
     "files": [

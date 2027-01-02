@@ -30,9 +30,8 @@ const filterCurrencies = (params) => {
 
   return {
     currencies: activeCurrencies.filter(({ blockchain }) => {
-      const chainId = externalConfig.evmNetworks[blockchain]
-
-      return !!oneinch.blockchains[chainId]
+      const chainId = externalConfig.evmNetworks[blockchain]?.networkVersion
+      return !!chainId && !!oneinch.blockchains[chainId] && !!externalConfig.limitOrder?.[blockchain.toLowerCase()]
     }),
     wrongNetwork: quickswap.isWrongNetwork(oneinchChainIds),
   }
@@ -250,23 +249,15 @@ const removeLimitOrderFromState = (params) => {
 
 const fetchLatestLimitOrder = async (params) => {
   const { chainId, owner } = params
-  const { oneinch } = getState()
-
   try {
     const fetchedOrders: any = await apiLooper.get(
       'limitOrders',
       `/${chainId}/limit-order/address/${owner}?limit=1&sortBy=createDateTime`
     )
 
-    const penultimateOrder = oneinch.orders[chainId][0]
-
-    // let's compare the last known order with new one
-    // to be sure that we fetched a really new order
-    const newOrderFetched =
-      penultimateOrder?.signature?.toLowerCase() !== fetchedOrders[0].signature.toLowerCase()
-
-    if (newOrderFetched) {
-      reducers.oneinch.addOrder({ chainId, order: fetchedOrders[0] })
+    const order = Array.isArray(fetchedOrders) ? fetchedOrders[0] : undefined
+    if (typeof order?.signature === 'string' && order.signature) {
+      reducers.oneinch.addOrder({ chainId, order })
     }
   } catch (error) {
     reportError('fetch a latest owner order', error)

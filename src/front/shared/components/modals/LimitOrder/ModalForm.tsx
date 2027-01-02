@@ -21,23 +21,12 @@ function ModalForm(props) {
     isPending,
     selectMakerAsset,
     selectTakerAsset,
-    checkMakerAllowance,
-    checkTakerAllowance,
+    retry,
     needMakerApprove,
     approve,
     createOrder,
     enoughSwapCurrencies,
   } = props
-
-  const needApprove = needMakerApprove
-
-  const makerApprove = () => {
-    approve(makerWallet, stateReference.makerAmount.value)
-  }
-
-  const takerApprove = () => {
-    approve(takerWallet, stateReference.takerAmount.value)
-  }
 
   return (
     <Modal
@@ -83,7 +72,6 @@ function ModalForm(props) {
             balance={makerWallet.balance}
             currencies={availableCurrencies}
             placeholder="0.00"
-            onKeyUp={checkMakerAllowance}
           />
 
           <div styleName={`footer ${enoughSwapCurrencies ? '' : 'disabled'}`}>
@@ -102,39 +90,20 @@ function ModalForm(props) {
               balance={takerWallet.balance}
               currencies={takerList}
               placeholder="0.00"
-              onKeyUp={checkTakerAllowance}
             />
 
-            {needApprove ? (
-              needMakerApprove ? (
-                <Button
-                  disabled={blockApprove}
-                  onClick={makerApprove}
-                  pending={isPending}
-                  fullWidth
-                  brand
-                >
-                  <FormattedMessage
-                    id="FormattedMessageIdApprove"
-                    defaultMessage="Approve {token}"
-                    values={{ token: makerAsset.name }}
-                  />
-                </Button>
-              ) : (
-                <Button
-                  disabled={blockApprove}
-                  onClick={takerApprove}
-                  pending={isPending}
-                  fullWidth
-                  brand
-                >
-                  <FormattedMessage
-                    id="FormattedMessageIdApprove"
-                    defaultMessage="Approve {token}"
-                    values={{ token: takerAsset.name }}
-                  />
-                </Button>
-              )
+            {retry ? (
+              <Button onClick={retry} fullWidth brand>
+                <FormattedMessage id="LimitOrderRetry" defaultMessage="Retry allowance check" />
+              </Button>
+            ) : needMakerApprove ? (
+              <Button disabled={blockApprove} onClick={approve} pending={isPending} fullWidth brand>
+                <FormattedMessage
+                  id="FormattedMessageIdApprove"
+                  defaultMessage="Approve {token}"
+                  values={{ token: makerAsset.name }}
+                />
+              </Button>
             ) : (
               <Button
                 disabled={blockCreation}

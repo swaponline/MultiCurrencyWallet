@@ -5425,6 +5425,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Volver a comprobar el límite de gasto",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Algo salió mal. Inténtalo de nuevo más tarde",
     "files": [

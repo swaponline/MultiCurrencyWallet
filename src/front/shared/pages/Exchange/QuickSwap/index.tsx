@@ -21,6 +21,7 @@ import {
 import { localisedUrl } from 'helpers/locale'
 import actions from 'redux/actions'
 import Link from 'local_modules/sw-valuelink'
+import { needsApproval } from 'common/domain/tokenAllowance'
 import { createLatestRead } from 'common/helpers/latestRead'
 import { createPairLookup } from './liquidityPair'
 import { readSourceQuote } from './sourceQuote'
@@ -829,10 +830,10 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     if (!wallet.isToken || !wallet.address || !amount) return false
     const spender = this.getApprovalTarget()
     if (!spender) throw new Error('Missing approval target')
-    const allowance = await erc20Like[wallet.standard].checkAllowance({
+    const allowance = await erc20Like[wallet.standard].readAllowance({
       contract: wallet.contractAddress, owner: wallet.address, decimals: wallet.decimals, spender,
     })
-    return new BigNumber(amount).isGreaterThan(allowance)
+    return needsApproval(allowance, amount)
   }
 
   selectCurrency = (params) => {
