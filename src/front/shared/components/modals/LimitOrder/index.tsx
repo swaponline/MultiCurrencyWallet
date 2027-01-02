@@ -167,7 +167,7 @@ class LimitOrder extends Component<ComponentProps, ComponentState> {
 
   private async approve({ allowance, tokenKey, standard, order }: Order) {
     const hash = await actions[standard].approve({
-      to: allowance.spender, name: tokenKey, amount: order.makerAmount,
+      from: allowance.owner, to: allowance.spender, name: tokenKey, amount: order.makerAmount,
     })
     actions.notifications.show(constants.notifications.Transaction, {
       link: transactions.getLink(order.baseCurrency, hash), completed: true,
