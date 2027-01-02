@@ -1,3 +1,5 @@
+@use "../vars/media" as *;
+
 $media-desktop-rule                       : "(min-width: " + $media-desktop-start + ")";
 $media-tablet-landscape-rule              : "(min-width: " + $media-tablet-landscape-start + ") and (max-width: " + $media-tablet-landscape-end + ")";
 $media-tablet-rule                        : "(min-width: " + $media-tablet-portrait-start + ") and (max-width: " + $media-tablet-landscape-end ")";

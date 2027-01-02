@@ -1,4 +1,4 @@
-@import "~sanitize.scss/_sanitize.scss";
+@use "sanitize.scss/sanitize";
 
 body {
   @include ff;

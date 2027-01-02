@@ -1,3 +1,5 @@
+@use "sass:color";
+
 .button{
   @include no-user-select;
   @include inline-block;
@@ -43,7 +45,7 @@
      background-color: #F2F2F2;
      color: var(--color);
      &:hover {
-       background-color: darken(#F2F2F2, 10%);
+       background-color: color.adjust(#F2F2F2, $lightness: -10%);
      }
    }
 }
