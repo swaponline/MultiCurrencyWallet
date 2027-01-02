@@ -275,7 +275,9 @@ const getBalance = async () => {
   if (metamaskData) {
     const { address, currency } = metamaskData as any
     if (!address || !currency) return
-    return cachedBalance(nativeBalanceKey(currency, address))
+    const chainId = config.evmNetworks[currency.toUpperCase()]?.networkVersion
+    if (chainId === undefined) return
+    return cachedBalance(nativeBalanceKey({ chainId, walletChainId: getChainIdNum() }, currency, address))
   }
 }
 

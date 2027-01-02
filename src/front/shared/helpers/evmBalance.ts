@@ -15,12 +15,17 @@ type BalanceQuery = {
   onError: () => void
 }
 
-export function nativeBalanceKey(currency: string, address: string) {
-  return `${currency}_${address}`.toLowerCase()
+type Network = {
+  chainId: number
+  walletChainId?: number
 }
 
-export function tokenBalanceKey(token: string, address: string, contract: string, decimals: number) {
-  return JSON.stringify([token.toLowerCase(), address.toLowerCase(), contract.toLowerCase(), decimals])
+export function nativeBalanceKey(network: Network, currency: string, address: string) {
+  return JSON.stringify([network.chainId, network.walletChainId, currency, address]).toLowerCase()
+}
+
+export function tokenBalanceKey(network: Network, token: string, address: string, contract: string, decimals: number) {
+  return JSON.stringify([network.chainId, network.walletChainId, token, address, contract, decimals]).toLowerCase()
 }
 
 // Share the RPC read, but let each caller check its own wallet before publishing.

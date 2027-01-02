@@ -212,11 +212,12 @@ class EthLikeAction {
     const address = activeAddress()
     if (!address) return
 
-    const chain = connected() ? metamask.getChainId() : undefined
+    const walletChain = () => connected() ? metamask.getChainId() : undefined
+    const network = { chainId: Number(this.chainId), walletChainId: walletChain() }
     return readEvmBalance({
-      key: nativeBalanceKey(this.tickerKey, address),
+      key: nativeBalanceKey(network, this.tickerKey, address),
       fetch: () => this.fetchBalance(address),
-      isCurrent: () => activeAddress() === address && (connected() ? metamask.getChainId() : undefined) === chain,
+      isCurrent: () => activeAddress() === address && walletChain() === network.walletChainId,
       onBalance: amount => reducers.user.setBalance({ name, amount }),
       onError: () => reducers.user.setBalanceError({ name }),
     })

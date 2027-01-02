@@ -15,7 +15,7 @@ jest.mock('helpers/ethLikeHelper', () => ({}))
 jest.mock('helpers/erc20Like', () => ({}))
 jest.mock('helpers/externalConfig', () => ({
   api: {}, link: {}, web3: { provider: '' },
-  evmNetworks: new Proxy({}, { get: () => ({}) }),
+  evmNetworks: new Proxy({}, { get: () => ({ chainId: '0x1', networkVersion: 1 }) }),
 }))
 jest.mock('helpers/metamask', () => ({
   isEnabled: () => true,
@@ -46,6 +46,7 @@ beforeEach(() => {
   ;(cache.get as jest.Mock).mockReturnValue(0)
   ;(metamask.isConnected as jest.Mock).mockReturnValue(false)
   ;(metamask.getAddress as jest.Mock).mockReturnValue('external')
+  ;(metamask.getChainId as jest.Mock).mockReturnValue(1)
   ;(metamask.isAvailableNetworkByCurrency as jest.Mock).mockReturnValue(true)
   ;(getState as jest.Mock).mockReturnValue({
     user: { ethData: {}, tokensData: { '{eth}usdt': { name: 'USDT' } } },
@@ -63,14 +64,14 @@ test('opening QuickSwap without a wallet skips native and token balance lookups'
 test('balances resume when an address appears and a cached zero remains valid', async () => {
   ;(getState as jest.Mock).mockReturnValue({ user: { ethData: { address: 'internal' } } })
   expect(await native.ETH.getBalance()).toBe(0)
-  expect(cache.get).toHaveBeenCalledWith('eth_internal')
+  expect(cache.get).toHaveBeenCalledWith(JSON.stringify([1, null, 'eth', 'internal']))
   expect(reducers.user.setBalance).toHaveBeenCalledWith({ name: 'ethData', amount: 0 })
 })
 
 test('a connected wallet takes priority over an empty internal address', async () => {
   ;(metamask.isConnected as jest.Mock).mockReturnValue(true)
   expect(await native.ETH.getBalance()).toBe(0)
-  expect(cache.get).toHaveBeenCalledWith('eth_external')
+  expect(cache.get).toHaveBeenCalledWith(JSON.stringify([1, 1, 'eth', 'external']))
 })
 
 afterEach(() => { jest.restoreAllMocks() })
@@ -186,4 +187,21 @@ test('a failed token request remains retryable and a valid zero is stored for 30
   expect(cache.set).not.toHaveBeenCalled()
   expect(await tokens.erc20.getBalance('USDT')).toBe(0)
   expect(cache.set).toHaveBeenCalledWith(expect.any(String), 0, 30)
+})
+
+test('overlapping reads for the same native address use different requests after a chain switch', async () => {
+  activeWallet()
+  ;(metamask.isConnected as jest.Mock).mockReturnValue(true)
+  ;(metamask.getChainId as jest.Mock).mockReturnValue(1)
+  const old = pendingBalance()
+  const fetch = jest.spyOn(native.ETH, 'fetchBalance').mockReturnValueOnce(old.promise).mockResolvedValueOnce(12)
+  const before = native.ETH.getBalance()
+  ;(metamask.getChainId as jest.Mock).mockReturnValue(56)
+  const after = native.ETH.getBalance()
+  old.resolve(8)
+  expect(await after).toBe(12)
+  expect(await before).toBeUndefined()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(reducers.user.setBalance).toHaveBeenCalledTimes(1)
+  expect(reducers.user.setBalance).toHaveBeenCalledWith({ name: 'ethData', amount: 12 })
 })

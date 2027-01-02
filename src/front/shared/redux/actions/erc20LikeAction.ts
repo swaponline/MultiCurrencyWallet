@@ -177,12 +177,18 @@ class Erc20LikeAction {
     if (!address) return
 
     const baseCurrency = this.currencyKey
+    const walletChain = () => metamask.isConnected() ? metamask.getChainId() : undefined
+    const network = {
+      chainId: externalConfig.evmNetworks[this.currency].networkVersion,
+      walletChainId: walletChain(),
+    }
     return readEvmBalance({
-      key: tokenBalanceKey(tokenKey, address, contractAddress, decimals),
+      key: tokenBalanceKey(network, tokenKey, address, contractAddress, decimals),
       fetch: () => this.fetchBalance(address, contractAddress, decimals),
       isCurrent: () => {
         const current = currentToken()
-        return networkMatches() && current?.contractAddress === contractAddress &&
+        return networkMatches() && walletChain() === network.walletChainId &&
+          current?.contractAddress === contractAddress &&
           current.decimals === decimals && (ownAddress || activeAddress()) === address
       },
       onBalance: amount => {
