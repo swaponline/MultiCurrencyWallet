@@ -1,7 +1,7 @@
 import apiLooper from '../apiLooper'
 import { BigNumber } from 'bignumber.js'
 import * as bitcoin from 'bitcoinjs-lib'
-import { getBtcMultisigSize } from 'common/domain/utxoSize'
+import { estimateUtxoBytes, getBtcMultisigSize } from 'common/domain/utxoSize'
 import { isLegacyUtxoAddress } from 'common/domain/address'
 import constants from 'common/helpers/constants'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
@@ -821,14 +821,9 @@ const calculateTxSize = async (params: CalculateTxSizeParams) => {
   }
 
   if (txIn === undefined || txIn === 0) return defaultTxSize
-  if (txIn < 0 || !Number.isSafeInteger(txIn) ||
-      txOut === undefined || txOut < 0 || !Number.isSafeInteger(txOut)) {
-    throw new RangeError('Invalid input or output count')
-  }
-  const fromAddressType = address ? getAddressType(address) : AddressType.p2pkh
-  return txIn * TRANSACTION[`${fromAddressType}_IN_SIZE`] +
-    txOut * TRANSACTION.P2PKH_OUT_SIZE +
-    (TRANSACTION.TX_SIZE + txIn - txOut)
+  if (txOut === undefined) throw new RangeError('Invalid input or output count')
+  const type = address ? getAddressType(address) : AddressType.p2pkh
+  return estimateUtxoBytes(txIn, txOut, TRANSACTION[`${type}_IN_SIZE`])
 }
 
 

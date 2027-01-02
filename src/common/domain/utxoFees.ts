@@ -1,6 +1,6 @@
 import BigNumber from 'bignumber.js'
 import size from './transactionSizes'
-import { getByteCount } from './utxoSize'
+import { estimateUtxoBytes, getByteCount } from './utxoSize'
 
 type Speed = 'slow' | 'normal' | 'fast'
 type FeeOptions = {
@@ -60,7 +60,7 @@ export function createUtxoFees(sources: FeeSources) {
       return defaultSize
     }
 
-    return txIn * inputSize + txOut * size.P2PKH_OUT_SIZE + (size.TX_SIZE + txIn - txOut)
+    return estimateUtxoBytes(txIn, txOut, inputSize)
   }
 
   async function estimateFeeValue(options: FeeOptions) {

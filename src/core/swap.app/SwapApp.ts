@@ -43,7 +43,7 @@ class SwapApp extends EventEmitter {
   flows: Array<Flow>
   
 
-  static _swapAppInstance = null
+  static _swapAppInstance: SwapApp | null = null
 
   /**
    *
@@ -75,16 +75,18 @@ class SwapApp extends EventEmitter {
     this.inited = true
   }
 
-  static onInit(cb) {
+  static onInit(cb: (app: SwapApp) => void): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined
     const waitInit = () => {
-      //@ts-ignore: strictNullChecks
-      if (SwapApp._swapAppInstance && SwapApp._swapAppInstance.isInited()) {
-        cb()
+      const app = SwapApp._swapAppInstance
+      if (app?.isInited()) {
+        cb(app)
       } else {
-        setTimeout(waitInit, 100)
+        timer = setTimeout(waitInit, 100)
       }
     }
     waitInit()
+    return () => clearTimeout(timer)
   }
 
   isInited() {
@@ -93,7 +95,6 @@ class SwapApp extends EventEmitter {
 
   static init(options: SwapAppOptions, makeShared: boolean = false) {
     if (makeShared) {
-      //@ts-ignore: strictNullChecks
       SwapApp._swapAppInstance = new SwapApp(options)
       return SwapApp._swapAppInstance
     }
@@ -104,9 +105,7 @@ class SwapApp extends EventEmitter {
     if (!SwapApp._swapAppInstance) {
       throw new Error(`Shared instance not initialized. Use SwapApp.setup() first.`)
     }
-    //@ts-ignore: strictNullChecks
     SwapApp._swapAppInstance.env.web3 = web3provider
-    //@ts-ignore: strictNullChecks
     SwapApp._swapAppInstance.initFlows()
   }
 
@@ -119,7 +118,6 @@ class SwapApp extends EventEmitter {
     if (SwapApp._swapAppInstance && !forceFreshSetup) {
       throw new Error(`Shared instance already initialized. Use SwapApp.shared() to access it.`)
     }
-    //@ts-ignore: strictNullChecks
     SwapApp._swapAppInstance = new SwapApp(options)
   }
 

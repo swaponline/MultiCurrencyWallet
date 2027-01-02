@@ -35,8 +35,13 @@ function inputWeight(key: string) {
   const [type, counts, extra] = key.split(':')
   if (!counts || extra !== undefined || !/^\d+-\d+$/.test(counts)) throw new Error(`invalid input: ${key}`)
   const [required, total] = counts.split('-').map(Number)
+  if (!Number.isSafeInteger(required) || !Number.isSafeInteger(total) || required < 1 || required > total) {
+    throw new RangeError('Invalid multisig threshold')
+  }
   const multiplier = type === 'MULTISIG-P2SH' ? 4 : 1
-  return inputs[type] + (73 * required + 34 * total) * multiplier
+  const weight = inputs[type] + (73 * required + 34 * total) * multiplier
+  if (!Number.isSafeInteger(weight)) throw new RangeError('Invalid multisig weight')
+  return weight
 }
 
 export function getByteCount(inputCounts: Counts, outputCounts: Counts): number {
@@ -61,7 +66,19 @@ export function getByteCount(inputCounts: Counts, outputCounts: Counts): number 
   }
   if (hasWitness) totalWeight += 2
   totalWeight += (varIntLength(inputCount) + varIntLength(outputCount)) * 4
+  checkCount(totalWeight)
   return Math.ceil(totalWeight / 4)
+}
+
+// The existing send and swap estimates adjust the fixed overhead by the
+// difference between the input and output counts. Keep one formula for all three coins.
+export function estimateUtxoBytes(txIn: number, txOut: number, inputSize: number) {
+  checkCount(txIn)
+  checkCount(txOut)
+  if (!Number.isSafeInteger(inputSize) || inputSize <= 0) throw new RangeError('Invalid input size')
+  const bytes = txIn * (inputSize + 1) + txOut * (size.P2PKH_OUT_SIZE - 1) + size.TX_SIZE
+  checkCount(bytes)
+  return bytes
 }
 
 type MultisigSize = {
