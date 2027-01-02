@@ -1,5 +1,6 @@
 const { execFileSync } = require('node:child_process')
 const path = require('node:path')
+const fs = require('node:fs')
 const { TextDecoder } = require('node:util')
 
 // Keep in sync with scripts/security/diff_audit.py at the pin in security-audit.yml.
@@ -30,16 +31,18 @@ function splitPoints(diff) {
   }
 
   const cuts = []
+  const ranges = []
   let start = 0
   while (start < rows.length) {
     let stop = start
     let size = 0
     while (stop < rows.length && size < partLimit) size += rows[stop++].bytes
+    ranges.push({ first: rows[start].location, last: rows[stop - 1].location })
     if (stop === rows.length) break
     cuts.push(rows[stop - 1].location)
     start = Math.max(start + 1, stop - 20)
   }
-  return cuts
+  return { cuts, ranges }
 }
 
 function measure(file, raw) {
@@ -54,8 +57,8 @@ function measure(file, raw) {
   if (/^(?:Binary files .+ differ|GIT binary patch)$/m.test(diff)) {
     return { file, bytes, error: 'binary diff' }
   }
-  const cuts = bytes > partLimit ? splitPoints(diff) : []
-  return { file, bytes, cuts }
+  if (bytes > partLimit) return { file, bytes, ...splitPoints(diff) }
+  return { file, bytes, cuts: [] }
 }
 
 function summarize(files) {
@@ -72,16 +75,30 @@ function inspect(args, cwd = process.cwd()) {
     cwd, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'],
   })
   const ref = name => git(['rev-parse', '--verify', '--end-of-options', name + '^{commit}']).toString().trim()
+  const listParts = args[0] === '--parts'
+  if (listParts) args = args.slice(1)
   const cached = args[0] === '--cached'
   const refs = cached ? args.slice(1) : args
   if (refs.length > (cached ? 1 : 2) || refs.some(name => name.startsWith('-'))) {
-    throw new Error('Usage: check-review-size.cjs [base [head]] or --cached [base]')
+    throw new Error('Usage: check-review-size.cjs [--parts] [base [head]] or [--parts] --cached [base]')
   }
   const base = ref(refs[0] || (cached ? 'HEAD' : 'origin/master'))
   const head = ref(refs[1] || 'HEAD')
-  const ancestor = git(['merge-base', base, head]).toString().trim()
   if (cached && git(['ls-files', '--unmerged', '-z']).length) throw new Error('Resolve staged conflicts first')
 
+  // A staged merge will have more than one parent. Using HEAD alone would count
+  // unrelated changes pulled in from the base branch as changes made by this PR.
+  const parents = [head]
+  if (cached && refs.length) {
+    const marker = path.resolve(cwd, git(['rev-parse', '--git-path', 'MERGE_HEAD']).toString().trim())
+    if (fs.existsSync(marker)) {
+      for (const sha of fs.readFileSync(marker, 'utf8').trim().split(/\r?\n/)) {
+        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) throw new Error('Invalid merge parent')
+        parents.push(sha)
+      }
+    }
+  }
+  const ancestor = git(['merge-base', base, ...parents]).toString().trim()
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames',
     ...(cached ? ['--cached', ancestor] : [ancestor, head])]
   const names = decoder.decode(git([...diff, '--name-only', '-z', '--'])).split('\0').filter(Boolean)
@@ -94,18 +111,32 @@ function inspect(args, cwd = process.cwd()) {
       return { file, error: 'over 500000 bytes' }
     }
   })
-  return summarize(files)
+  return { ...summarize(files), listParts }
 }
 
-function format({ files, parts, crossBytes }) {
+function format({ files, parts, crossBytes, listParts }) {
   const messages = [files.length + ' changed files, ' + parts + ' review parts before limits.']
-  for (const { file, bytes, error, cuts } of files) {
-    if (error) messages.push('Skipped ' + file + ' (' + error + ').')
-    else if (bytes > partLimit) {
+  let number = 0
+  for (const { file, bytes, error, cuts, ranges } of files) {
+    if (error) {
+      messages.push('Skipped ' + file + ' (' + error + ').')
+      continue
+    }
+    if (listParts) {
+      if (ranges?.length) {
+        for (const { first, last } of ranges) {
+          messages.push('#' + (++number) + ' ' + file + ' [' + first + ' to ' + last + ']')
+        }
+      } else {
+        messages.push('#' + (++number) + ' ' + file)
+      }
+    }
+    if (bytes > partLimit) {
       messages.push(file + ' (' + bytes + ' bytes) needs numbered excerpts. ' +
         (cuts.length ? 'First cut after ' + cuts[0] + '.' : 'One excerpt.'))
     }
   }
+  if (listParts && crossBytes) messages.push('#' + (number + 1) + ' [cross-file]')
   if (crossBytes) messages.push('Cross-file diff uses ' + crossBytes + ' of ' + crossLimit + ' bytes.')
   if (crossBytes > crossLimit) messages.push('Cross-file review will be skipped.')
   if (parts > partCountLimit) messages.push('Parts after ' + partCountLimit + ' will be skipped.')
