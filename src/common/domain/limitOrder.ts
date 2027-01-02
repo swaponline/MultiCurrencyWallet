@@ -53,3 +53,11 @@ export function prepareLimitOrder({ chainId, spender, maker, taker, makerAmount,
     order, allowance, standard: maker.standard, tokenKey: maker.tokenKey,
   }
 }
+
+// A refresh may reorder the list while a cancellation waits for its receipt.
+export function withoutLimitOrder<T extends { signature: string }>(orders: T[], signature: string) {
+  if (!signature) return orders
+  const key = signature.toLowerCase()
+  const remaining = orders.filter(order => order.signature?.toLowerCase() !== key)
+  return remaining.length === orders.length ? orders : remaining
+}

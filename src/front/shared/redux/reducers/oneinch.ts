@@ -1,4 +1,5 @@
 import config from 'app-config'
+import { withoutLimitOrder } from 'common/domain/limitOrder'
 
 export type OrderData = {
   makerAsset: string
@@ -83,21 +84,14 @@ export const addOrders = (state, { chainId, orders }) => {
   }
 }
 
-export const removeOrder = (state, { chainId, index }) => {
-  const ordersByChain: Order[] = []
-
-  if (state.orders[chainId]) {
-    ordersByChain.push(...state.orders[chainId])
-  }
-
-  ordersByChain.splice(index, 1)
-
+export const removeOrder = (state, { chainId, signature }) => {
+  const current: Order[] = state.orders[chainId]
+  if (!current) return state
+  const remaining = withoutLimitOrder(current, signature)
+  if (remaining === current) return state
   return {
     ...state,
-    orders: {
-      ...state.orders,
-      [chainId]: ordersByChain,
-    },
+    orders: { ...state.orders, [chainId]: remaining },
   }
 }
 

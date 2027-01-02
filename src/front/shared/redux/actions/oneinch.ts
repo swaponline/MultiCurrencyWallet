@@ -9,6 +9,8 @@ import {
   LimitOrderPredicateCallData,
 } from '@1inch/limit-order-protocol'
 import utils from 'common/utils'
+import { sameAddress } from 'common/domain/walletSelection'
+import { isSuccessfulReceipt } from 'common/domain/transactionReceipt'
 import erc20Like from 'helpers/erc20Like'
 import { apiLooper, externalConfig, metamask, feedback, quickswap } from 'helpers'
 import { getState } from 'redux/core'
@@ -16,7 +18,7 @@ import actions from 'redux/actions'
 import reducers from 'redux/core/reducers'
 
 const reportError = (part, error) => {
-  feedback.actions.failed(`1inch - part: ${part}, error message - ${error.message}`)
+  feedback.actions.failed(`1inch - part: ${part}, error message - ${error?.message || 'Unknown error'}`)
 
   console.group('%c 1inch', 'color: red')
   console.log(error)
@@ -212,39 +214,41 @@ const fillLimitOrder = async (params) => {
   }
 }
 
-const cancelLimitOrder = async (params) => {
-  const { chainId, baseCurrency, orderData, orderIndex } = params
-  const { user } = getState()
+const getOrderAccount = (baseCurrency: string, chainId: number | string) => {
+  const protocol = externalConfig.limitOrder?.[baseCurrency]
+  const network = externalConfig.evmNetworks[baseCurrency.toUpperCase()]
+  const connected = metamask.isConnected()
+  if (!protocol || !network || Number(network.networkVersion) !== Number(chainId) ||
+      (connected && metamask.getChainId() !== Number(chainId))) return
 
-  const owner = metamask.isConnected() ? metamask.getAddress() : user[`${baseCurrency}Data`].address
+  const owner = connected ? metamask.getAddress() : getState().user[baseCurrency + 'Data']?.address
+  if (owner) return { owner, protocol, connected }
+}
 
-  const contractAddress = externalConfig.limitOrder[baseCurrency]
-  const connector = getWeb3Connector(baseCurrency, owner)
-  const protocolFacade = new LimitOrderProtocolFacade(contractAddress, connector)
-  const callData = protocolFacade.cancelLimitOrder(orderData)
-
+const cancelLimitOrder = async ({ chainId, baseCurrency, order }) => {
   try {
+    const account = getOrderAccount(baseCurrency, chainId)
+    if (!account || !order?.data || typeof order.signature !== 'string' || !order.signature.trim() ||
+        !sameAddress(order.orderMaker, account.owner)) return false
+
+    const { owner, protocol } = account
+    const connector = new Web3ProviderConnector(actions[baseCurrency].getCurrentWeb3())
+    const facade = new LimitOrderProtocolFacade(protocol, connector)
     const receipt = await actions[baseCurrency].send({
+      from: owner,
       waitReceipt: true,
-      to: contractAddress,
-      data: callData,
+      to: protocol,
+      data: facade.cancelLimitOrder(order.data),
       amount: 0,
     })
+    if (!isSuccessfulReceipt(receipt)) return false
 
-    removeLimitOrderFromState({ chainId, orderIndex })
-
+    reducers.oneinch.removeOrder({ chainId, signature: order.signature })
     return receipt
   } catch (error) {
     reportError('cancel a limit order', error)
-
     return false
   }
-}
-
-const removeLimitOrderFromState = (params) => {
-  const { chainId, orderIndex } = params
-
-  reducers.oneinch.removeOrder({ chainId, index: orderIndex })
 }
 
 const fetchLatestLimitOrder = async (params) => {
@@ -332,7 +336,6 @@ export default {
   createLimitOrder,
   fillLimitOrder,
   cancelLimitOrder,
-  removeLimitOrderFromState,
   fetchLatestLimitOrder,
   fetchOwnerOrders,
   fetchUserOrders,

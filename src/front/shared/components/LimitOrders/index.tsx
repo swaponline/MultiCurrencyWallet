@@ -4,6 +4,7 @@ import { connect } from 'redaction'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
 import getCoinInfo from 'common/coins/getCoinInfo'
+import { withoutLimitOrder } from 'common/domain/limitOrder'
 import { constants, transactions, feedback, metamask } from 'helpers'
 import actions from 'redux/actions'
 import Panel from 'components/ui/Panel/Panel'
@@ -63,24 +64,32 @@ function LimitOrders(props) {
   )
 
   const cancelOrder = async (params) => {
-    const { orderIndex, order, makerWallet, takerWallet, onComplete } = params
+    const { order, makerWallet, takerWallet, onComplete } = params
 
     actions.modals.open(constants.modals.Confirm, {
       onAccept: async () => {
         const receipt = await actions.oneinch.cancelLimitOrder({
           baseCurrency: baseCurrency.toLowerCase(),
           chainId: displayedChainId,
-          orderIndex,
-          orderData: order.data,
+          order,
         })
 
         onComplete()
+        if (!receipt) {
+          actions.notifications.show(constants.notifications.ErrorNotification, {
+            error: <FormattedMessage id="ErrorNotification12" defaultMessage="Oops, looks like something went wrong!" />,
+          })
+          return
+        }
 
+        const excludeCancelled = orders => withoutLimitOrder(orders, order.signature)
+        setUserOrders(excludeCancelled)
+        setAllOrders(excludeCancelled)
         feedback.oneinch.cancelOrder(
           `${makerWallet.tokenKey.toUpperCase()} -> ${takerWallet.tokenKey.toUpperCase()}`
         )
         actions.notifications.show(constants.notifications.Transaction, {
-          link: transactions.getLink(makerWallet.standard, receipt.transactionHash),
+          link: transactions.getLink(baseCurrency.toLowerCase(), receipt.transactionHash),
         })
       },
       onCancel: onComplete,
@@ -254,13 +263,13 @@ function LimitOrders(props) {
             styleName="orderBookTable"
             titles={tableTitles}
             rows={userOrders}
-            rowRender={(order, index) => (
+            rowRender={order => (
               <Row
                 isMy
                 tokensWallets={tokensWallets}
                 getTokenWallet={getTokenWallet}
                 order={order}
-                orderIndex={index}
+                key={order.signature}
                 cancelOrder={cancelOrder}
                 chainId={displayedChainId}
                 baseCurrency={baseCurrency}
@@ -292,12 +301,12 @@ function LimitOrders(props) {
             styleName="orderBookTable"
             titles={tableTitles}
             rows={allOrders}
-            rowRender={(order, index) => (
+            rowRender={order => (
               <Row
                 tokensWallets={tokensWallets}
                 getTokenWallet={getTokenWallet}
                 order={order}
-                orderIndex={index}
+                key={order.signature}
                 cancelOrder={cancelOrder}
                 chainId={displayedChainId}
                 baseCurrency={baseCurrency}
