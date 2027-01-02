@@ -73,11 +73,6 @@ function Wallet(props) {
     }, 100)
   }
 
-  const getInfoAboutCurrency = async () => {
-    const currencyNames = currencies.map(({ value, name }) => value || name)
-    await actions.user.getInfoAboutCurrency(currencyNames)
-  }
-
   const handleWithdraw = (params) => {
     const userCurrencyData = actions.core.getWallets({})
     const { address, amount } = params
@@ -111,7 +106,7 @@ function Wallet(props) {
       }, intl)
     }
 
-    getInfoAboutCurrency()
+    void actions.user.refreshFiatPrices(currencies.map(({ value, name }) => value || name))
     setMultisigPendingCount(multisigPendingCountProp)
   }, [])
 
