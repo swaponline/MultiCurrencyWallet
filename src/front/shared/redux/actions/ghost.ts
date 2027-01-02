@@ -1,3 +1,6 @@
+import { transactionId as getTx } from 'common/domain/utxoTransfer'
+import { sendBitcore } from './bitcoreTransfer'
+import type { Payment } from './bitcoreTransfer'
 import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
@@ -120,18 +123,6 @@ const login = (
   return privateKey
 }
 
-
-const getTx = (txRaw) => {
-  if (txRaw
-    && txRaw.getId
-    //@ts-ignore
-    && txRaw.getId instanceof 'function'
-  ) {
-    return txRaw.getId()
-  } else {
-    return txRaw
-  }
-}
 
 const getTxRouter = (txId) => `/ghost/tx/${txId}`
 
@@ -401,30 +392,24 @@ const getTransaction = (address: string = ``, ownType: string = ``) =>
       })
   })
 
-const send = (data) => {
-  return sendBitcore(data)
-}
-
-//@ts-ignore
-const sendBitcore = ({ from, to, amount, feeValue, speed } = {}) => {
-  return new Promise(async (ready) => {
-    const privKey = getPrivateKeyByAddress(from)
-    const unspents = await fetchUnspents(from)
-    const fundValue = new BigNumber(String(amount)).multipliedBy(1e8).integerValue().toNumber()
-
-    const transaction = new bitcore.Transaction()
-          .from(unspents)          // Feed information about what unspent outputs one can use
-          .to(to, fundValue)  // Add an output with the given amount of satoshis
-          .change(from)      // Sets up a change address where the rest of the funds will go
-          .sign(privKey)     // Signs all the inputs it can*/
-
-
-    const broadcastAnswer = await broadcastTx(String(transaction.serialize()))
-
-    const { txid } = broadcastAnswer
-    ready(txid)
-  })
-}
+const send = ({ from, to, amount }: Payment) => sendBitcore({ from, to, amount }, {
+  getPrivateKey: getPrivateKeyByAddress,
+  fetchUnspents,
+  serialize: (wif, inputs, satoshis) => {
+    const network = bitcore.Networks.get(ghost.network.pubKeyHash, 'pubkeyhash')
+    const key = new bitcore.PrivateKey(wif, network)
+    const change = key.toAddress()
+    if (change.toString() !== from) throw new Error('GHOST sender mismatch')
+    const recipient = new bitcore.Address(to, network)
+    return new bitcore.Transaction()
+      .from(inputs)
+      .to(recipient, satoshis)
+      .change(change)
+      .sign(key)
+      .serialize()
+  },
+  broadcast: async raw => (await broadcastTx(raw))?.txid,
+})
 
 const fetchUnspents = (address) => {
   const result: any = apiLooper.get('ghostscan', `/addr/${address}/utxo`, { cacheResponse: 5000 })
