@@ -32,7 +32,7 @@ import { wagmiConfig } from 'lib/appkit'
 import { AddressType, AddressRole } from 'domain/address'
 import type { SwapAddress } from 'domain/swapEligibility'
 import { SwapMode } from 'domain/swap'
-import { selectOffer, type Offer } from 'common/domain/offers'
+import { getOrderQuote, type MarketOffer } from 'common/domain/orderQuote'
 import Orders from './Orders/Orders'
 import { createQuoteLoader } from './atomicQuote'
 import AtomicSwapForm, { type AtomicFormValues, type CurrencyOption } from './AtomicSwapForm'
@@ -61,19 +61,17 @@ type ExchangeProps = {
   addSelectedItems: CurrencyOption[]
   hiddenCoinsList: string[]
   decline: string[]
+  orders: MarketOffer[]
 }
 
 type ExchangeState = AtomicFormValues & {
-  haveFiat: number
-  getFiat: string
   peer: string
+  showTurboSwitch: boolean
   wayToDeclinedOrder: string
   ordersIsOpen: boolean
   orderId?: string
   redirectToSwap: null | SwapMode
   balances: Record<string, number> | false
-  directionOrders: IUniversalObj[]
-  filteredOrders: Offer[]
   desclineOrders: Swap[]
 }
 
@@ -114,54 +112,34 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     orders: [],
   }
 
-  timer: boolean
+  onRequestAnswer: (newOrder: IUniversalObj, isAccepted: boolean) => void
+  private allowanceVersion = 0
+  private pollTimer?: ReturnType<typeof setInterval>
+  private initialTimer?: ReturnType<typeof setTimeout>
+  private declineTimer?: ReturnType<typeof setTimeout>
+  private cancelInit?: () => void
+  private stopOrders?: () => void
+
   private quoteLoader = createQuoteLoader({
     fees: getPairFees,
     balance: async currency => {
       const wallet = actions.core.getWallet({ currency })
-      return wallet?.address ? actions.core.fetchWalletBalance(wallet) : 0
+      return wallet && wallet.address ? actions.core.fetchWalletBalance(wallet) : 0
     },
     rate: currency => this.fetchFiatExRate(currency),
   })
-  onRequestAnswer: (newOrder: IUniversalObj, isAccepted: boolean) => void
   private _unwatchAccount: (() => void) | null = null
-
-  static getDerivedStateFromProps(props, state) {
-    const { orders } = props
-    const { haveCurrency, getCurrency, isTurbo } = state
-
-    if (!orders.length) {
-      return null
-    }
-
-    const directionOrders = orders.filter(order =>
-      !order.isMy &&
-      order.sellCurrency.toUpperCase() === getCurrency.toUpperCase() &&
-      order.buyCurrency.toUpperCase() === haveCurrency.toUpperCase()
-    )
-
-    const filteredOrders = directionOrders.filter(order =>
-      Boolean(order.isTurbo) === Boolean(isTurbo)
-    )
-
-    return {
-      directionOrders,
-      filteredOrders,
-    }
-  }
 
   constructor(props) {
     super(props)
+    this.onRequestAnswer = () => {}
 
     const {
       allCurrencies,
       intl: { locale },
       history,
-      location,
       match,
     } = props
-
-    this.onRequestAnswer = (newOrder, isAccepted) => {}
 
     const isRootPage = history.location.pathname === '/'
     const {
@@ -213,15 +191,12 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       exGetRate: 0,
       haveAmount: 0,
       getAmount: 0,
-      haveFiat: 0,
-      getFiat: '',
       maxAmount: 0,
       maxBuyAmount: 0,
       peer: '',
+      showTurboSwitch: false,
       wayToDeclinedOrder: '',
       goodRate: 0,
-      directionOrders: [],
-      filteredOrders: [],
       isNonOffers: false,
       isNoAnyOrders: false,
       isDeclinedOffer: false,
@@ -236,12 +211,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       redirectToSwap: null,
       isPending: true,
       ordersIsOpen: false,
-    }
-
-    if (config.isWidget) {
-      this.setState(() => ({
-        getCurrency: config.erc20token,
-      }))
     }
   }
 
@@ -389,34 +358,21 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       haveAmount,
     } = this.state
 
-    actions.core.updateCore()
     this.returnNeedCurrency(haveCurrency, getCurrency)
     this.checkPair()
     this.getFiatBalance()
 
-    this.timer = true
-    const timerProcess = () => {
-      if (!this.timer) return
-      this.setOrders()
-      this.checkUrl()
-      this.getCorrectDecline()
-      setTimeout(timerProcess, 2000)
-    }
-    timerProcess()
-
-    SwapApp.onInit(() => {
-      //@ts-ignore: strictNullChecks
-      SwapApp.shared().services.room.on('new orders', () => this.checkPair())
+    this.refreshOrders()
+    this.pollTimer = setInterval(this.refreshOrders, 2000)
+    this.initialTimer = setTimeout(() => this.setState({ isFullLoadingComplete: true }), 60_000)
+    this.cancelInit = SwapApp.onInit(app => {
+      actions.core.updateCore()
+      const { room } = app.services
+      if (!room) return
+      room.on('new orders', this.checkPair)
+      this.stopOrders = () => room.off('new orders', this.checkPair)
     })
 
-    setTimeout(() => {
-      if (this._mounted) {
-        this.setState({
-          isFullLoadingComplete: true,
-        })
-      }
-    }, 60 * 1000) // 1 minute
-    
     this.getInfoAboutCurrency()
     this.fetchPairFeesAndBalances()
 
@@ -425,7 +381,10 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
 
     this._unwatchAccount = watchAccount(wagmiConfig, {
-      onChange: () => this.fetchPairFeesAndBalances(true),
+      onChange: () => {
+        this.fetchPairFeesAndBalances(true)
+        this.updateTokenAllowance()
+      },
     })
   }
 
@@ -433,25 +392,24 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { haveCurrency: prevHaveCurrency } = prevState
     const { haveCurrency, haveAmount } = this.state
 
-    if (
-      prevHaveCurrency !== haveCurrency ||
-      prevState.getCurrency !== this.state.getCurrency ||
-      prevProps.activeFiat !== this.props.activeFiat
-    ) {
+    const pairChanged = prevHaveCurrency !== haveCurrency || prevState.getCurrency !== this.state.getCurrency
+    if (pairChanged || prevProps.activeFiat !== this.props.activeFiat) {
       this.fetchPairFeesAndBalances()
       this.getFiatBalance()
     }
+    if (
+      pairChanged || prevProps.orders !== this.props.orders ||
+      prevState.haveAmount !== haveAmount || prevState.isTurbo !== this.state.isTurbo
+    ) {
+      this.setOrders()
+    }
 
-    if (prevHaveCurrency !== haveCurrency) {
-      const isTokenSell = isConfiguredToken({ name: haveCurrency })
-
-      this.setState(() => ({
-        isTokenSell,
-      }))
-
-      if (isTokenSell && haveAmount) {
-        this.updateTokenAllowance()
-      }
+    if (
+      prevHaveCurrency !== haveCurrency ||
+      prevState.haveAmount !== haveAmount ||
+      prevState.fromAddress !== this.state.fromAddress
+    ) {
+      this.updateTokenAllowance()
     }
   }
 
@@ -463,24 +421,27 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
   }
 
   updateTokenAllowance = async () => {
-    const { tokensData } = this.props
+    const current = ++this.allowanceVersion
     const { haveCurrency, haveAmount } = this.state
+    const isTokenSell = isConfiguredToken({ name: haveCurrency })
+    this.setState({ isTokenSell, hasTokenAllowance: false })
+    if (!isTokenSell || !(haveAmount > 0)) return
 
-    const tokenObj = tokensData.find(tokenObj => {
-      return tokenObj.tokenKey === haveCurrency.toLowerCase()
-    })
-
-    if (tokenObj) {
-      const allowance = await erc20Like[tokenObj.standard].checkAllowance({
-        owner: tokenObj.address,
-        spender: config.swapContract[tokenObj.standard],
-        contract: tokenObj.contractAddress,
-        decimals: tokenObj.decimals,
+    const token = this.props.tokensData.find(item => item.tokenKey === haveCurrency.toLowerCase())
+    if (!token?.address) return
+    try {
+      const allowance = await erc20Like[token.standard].checkAllowance({
+        owner: token.address,
+        spender: config.swapContract[token.standard],
+        contract: token.contractAddress,
+        decimals: token.decimals,
       })
-
-      this.setState(() => ({
-        hasTokenAllowance: new BigNumber(allowance).isGreaterThanOrEqualTo(haveAmount),
-      }))
+      if (this._mounted && current === this.allowanceVersion) {
+        this.setState({ hasTokenAllowance: new BigNumber(allowance).gte(haveAmount) })
+      }
+    } catch {
+      // A failed read cannot establish approval for this amount.
+      if (this._mounted && current === this.allowanceVersion) console.warn('Exchange: allowance unavailable')
     }
   }
 
@@ -516,15 +477,16 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
   updateFees = () => this.fetchPairFeesAndBalances(true)
 
   componentWillUnmount() {
-    this.updateExchangeSettings()
     this._mounted = false
+    this.allowanceVersion++
+    clearInterval(this.pollTimer)
+    clearTimeout(this.initialTimer)
+    clearTimeout(this.declineTimer)
     this.quoteLoader.cancel()
-    this.timer = false
-
-    if (this._unwatchAccount) {
-      this._unwatchAccount()
-      this._unwatchAccount = null
-    }
+    this.cancelInit?.()
+    this.stopOrders?.()
+    this._unwatchAccount?.()
+    this.updateExchangeSettings()
   }
 
   updateExchangeSettings = () => {
@@ -1044,79 +1006,27 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       isDeclinedOffer: true,
     }))
 
-    setTimeout(() => {
-      this.setState(() => ({
-        isDeclinedOffer: false,
-      }))
-    }, 7 * 1000)
+    clearTimeout(this.declineTimer)
+    this.declineTimer = setTimeout(() => this.setState({ isDeclinedOffer: false }), 7000)
   }
 
-  setNoOfferState = () => {
-    this.setState(() => ({ isNonOffers: true }))
-  }
-
-  setAmountOnState = (maxAmount, getAmount, buyAmount) => {
-    const { getCurrency, haveAmount } = this.state
-    const {coin: getCurrencyName } = getCoinInfo(getCurrency)
-    const decimalPlaces = constants.tokenDecimals[getCurrencyName.toLowerCase()]
-
-    this.setState(() => ({
-      maxAmount: Number(maxAmount),
-      getAmount: new BigNumber(getAmount).dp(decimalPlaces).toNumber(),
-      maxBuyAmount: buyAmount,
-    }))
-
-    return (
-      new BigNumber(getAmount).isLessThanOrEqualTo(maxAmount) ||
-      new BigNumber(haveAmount).isEqualTo(buyAmount)
-    )
-  }
-
-  setAmount = (value): any => {
-    this.setState(() => {
-      return {
-        haveAmount: value,
-        maxAmount: 0,
-      }
-    }, () => {
-      const { isTokenSell, haveAmount } = this.state
-
-      if (isTokenSell && haveAmount) {
-        this.updateTokenAllowance()
-      }
-    })
+  refreshOrders = () => {
+    this.setOrders()
+    this.checkUrl()
+    this.getCorrectDecline()
   }
 
   setOrders = () => {
-    const { filteredOrders, haveAmount } = this.state
-
-    if (!filteredOrders.length) {
-      this.setState(() => ({
-        isNonOffers: true,
-        isNoAnyOrders: true,
-        maxAmount: 0,
-        getAmount: 0,
-        maxBuyAmount: 0,
-      }))
-      return
-    }
-
+    if (this.state.redirectToSwap) return
     const now = Math.floor(Date.now() / 1000)
-    const { match, maxSell, maxReceive, maxBuy } = selectOffer(
-      filteredOrders,
-      haveAmount,
-      peer => (deferredUntil.get(peer) || 0) > now ? 'deferred' : 'normal'
+    const { coin } = getCoinInfo(this.state.getCurrency)
+    const quote = getOrderQuote(
+      this.props.orders,
+      this.state,
+      peer => (deferredUntil.get(peer) || 0) > now ? 'deferred' : 'normal',
+      constants.tokenDecimals[coin.toLowerCase()]
     )
-
-    if (match) {
-      this.setState({ ...match, isNonOffers: false, isNoAnyOrders: false })
-    } else {
-      this.setState({ isNonOffers: true, isNoAnyOrders: false, getFiat: '0.00' })
-    }
-
-    if (!this.setAmountOnState(maxSell, maxReceive, maxBuy)) {
-      this.setNoOfferState()
-    }
+    this.setState(quote)
   }
 
   handleSetGetValue = ({ value }) => this.selectCurrency('get', value)
@@ -1329,7 +1239,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { currencies, activeFiat, addSelectedItems, match: { params: { linkedOrderId } } } = this.props
     const {
       haveCurrency, getCurrency, fromAddress, toAddress, orderId, redirectToSwap,
-      directionOrders, desclineOrders, pairFees, balances, ordersIsOpen,
+      showTurboSwitch, desclineOrders, pairFees, balances, ordersIsOpen,
     } = this.state
 
     if (redirectToSwap) {
@@ -1365,12 +1275,12 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
               activeFiat={activeFiat}
               currencies={currencies}
               addSelectedItems={addSelectedItems}
-              sendLink={linked.haveAmount.pipe(this.setAmount)}
+              sendLink={linked.haveAmount}
               receiveLink={linked.getAmount}
               sellBalance={this.getBalance(sellCoin)}
               buyBalance={this.getBalance(buyCoin)}
               {...this.getNetworkStatus()}
-              showTurboSwitch={directionOrders.some(offer => offer.isTurbo)}
+              showTurboSwitch={showTurboSwitch}
               isTurboAllowed={isTurboAllowed}
               hasIncompleteSwaps={desclineOrders.length > 0}
               liquidityUrl={liquidityUrl}
