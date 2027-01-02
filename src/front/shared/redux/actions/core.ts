@@ -519,6 +519,8 @@ const getWallets = (options: IUniversalObj = {}) => {
       }
     : null
 
+  // This list also backs window.getWallets. Project every store record, including
+  // nested multisig entries, onto the public display fields before returning it.
   const allData = [
     ...(
       !enabledCurrencies

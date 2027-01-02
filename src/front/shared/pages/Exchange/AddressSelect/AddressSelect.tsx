@@ -28,6 +28,7 @@ import config from 'helpers/externalConfig'
 
 
 import { AddressType, AddressRole } from 'domain/address'
+import type { SwapAddress } from 'domain/swapEligibility'
 import { COIN_DATA, COIN_MODEL } from 'swap.app/constants/COINS'
 
 const disableInternalWallet = (config?.opts?.ui?.disableInternalWallet) ? true : false
@@ -73,7 +74,7 @@ type AddressSelectProps = {
   placeholder?: string
   balance?: number
   hasError?: boolean
-  onChange: ({}) => void
+  onChange: (address: SwapAddress) => void
   history: IUniversalObj
   intl: IUniversalObj
   label: React.ReactNode

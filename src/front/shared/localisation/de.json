@@ -4125,6 +4125,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "Angebot nicht verfügbar",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "Gebühren oder Guthaben konnten nicht geladen werden. Bitte aktualisieren.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "Gebühren und Guthaben aktualisieren",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "Für einige externe Adressen ist der Tausch vorübergehend nicht verfügbar.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "Mining-Gebühr",
     "files": [

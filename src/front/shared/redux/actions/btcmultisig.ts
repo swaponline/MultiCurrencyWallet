@@ -1,4 +1,4 @@
-import { walletView } from 'common/domain/walletSelection'
+import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
 import { BigNumber } from 'bignumber.js'
@@ -275,6 +275,16 @@ const isBTCMSUserAddress = (address) => {
   return false
 }
 
+function multisigReader({
+  address, addressOfMyOwnWallet, currency, fullName, publicKey, publicKeys, isBTC, active,
+  isRegistered, isSmsProtected, isPinProtected,
+}: IUniversalObj) {
+  return walletReader({
+    address, addressOfMyOwnWallet, currency, fullName, publicKey, publicKeys, isBTC, active,
+    isRegistered, isSmsProtected, isPinProtected,
+  })
+}
+
 const createWallet = (privateKey, otherOwnerPublicKey) => {
   // privateKey - key of our privary one-sign btc wallet
   let keyPair
@@ -326,8 +336,8 @@ const createWallet = (privateKey, otherOwnerPublicKey) => {
 
   localStorage.setItem(constants.privateKeyNames.btcMultisigOtherOwnerKey, otherOwnerPublicKey)
 
-  window.getBtcMultisigData = () => walletView(data)
-  window.getBtcMultisigAddress = () => data.address
+  window.getBtcMultisigData = multisigReader(data)
+  window.getBtcMultisigAddress = () => address
 
   reducers.user.setAuthData({ name: 'btcMultisigData', data })
 }
@@ -344,7 +354,7 @@ const login_SMS = (privateKey, otherOwnerPublicKey) => {
   data.isRegistered = (otherOwnerPublicKey instanceof Array && otherOwnerPublicKey.length > 1) ? true : isRegistered
   data.isSmsProtected = true
 
-  window.getBtcSmsData = () => walletView(data)
+  window.getBtcSmsData = multisigReader(data)
   reducers.user.setAuthData({ name: 'btcMultisigSMSData', data })
 }
 
@@ -361,7 +371,7 @@ const login_PIN = (privateKey, otherOwnerPublicKey) => {
   data.isRegistered = (otherOwnerPublicKey instanceof Array && otherOwnerPublicKey.length > 1) ? true : isRegistered
   data.isPinProtected = true
 
-  window.getBtcPinData = () => walletView(data)
+  window.getBtcPinData = multisigReader(data)
   reducers.user.setAuthData({ name: 'btcMultisigPinData', data })
 }
 

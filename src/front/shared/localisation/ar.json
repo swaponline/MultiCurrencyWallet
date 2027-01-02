@@ -4110,6 +4110,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "عرض السعر غير متاح",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "تعذّر تحميل الرسوم أو الأرصدة. يُرجى تحديث البيانات.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "تحديث الرسوم والأرصدة",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "التبادل غير متاح مؤقتًا لبعض العناوين الخارجية.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "رسوم عامل منجم",
     "files": [

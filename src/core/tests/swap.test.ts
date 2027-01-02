@@ -1,11 +1,13 @@
-import app from './setupSwapApp'
+import initializedApp from './setupSwapApp'
 import { rimraf } from 'rimraf'
 
 jest.unmock('swap.app')
 jest.setTimeout(30000)
 
-//@ts-ignore: strictNullChecks
-const orders = app.services.orders
+const app = initializedApp
+if (!app) throw new Error('Swap tests require an initialized app')
+const { orders, room } = app.services
+if (!orders || !room) throw new Error('Swap tests require the orders and room services')
 
 const _ORDER = {
   sellCurrency: 'BTC',
@@ -14,24 +16,22 @@ const _ORDER = {
   buyAmount: 20,
 }
 
-beforeAll(() => orders.getMyOrders().map(({ id }) => orders.remove(id)))
+beforeAll(() => {
+  orders.getMyOrders().forEach(({ id }) => orders.remove(id))
+})
 
 afterAll(async () => await rimraf('.storage'))
 
 test('check app loaded', () => {
-  //@ts-ignore: strictNullChecks
   expect(app.isTestNet()).toBe(true)
-  //@ts-ignore: strictNullChecks
   expect(app.isMainNet()).toBe(false)
 })
 
 test('sets the right type of room', () => {
-  //@ts-ignore: strictNullChecks
-  expect(app.services.room.roomName).toBe('swap.core.tests.swap.online')
+  expect(room.roomName).toBe('swap.core.tests.swap.online')
 })
 
 test('create an order', async () => {
-  orders.remove()
   orders.create(_ORDER)
 
   const myOrders = orders.items
