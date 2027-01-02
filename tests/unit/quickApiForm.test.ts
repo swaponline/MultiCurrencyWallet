@@ -31,13 +31,15 @@ jest.mock('helpers', () => ({
   },
   quickswap: { filterCurrencies: ({ currencies }) => ({ currencies, wrongNetwork: false }) },
   metamask: { getChainId: () => 1, isAvailableNetworkByCurrency: () => true },
-  localStorage: { getItem: () => null }, constants: { localStorage: {} },
+  localStorage: { getItem: () => null }, constants: { localStorage: {}, notifications: {} },
   feedback: { zerox: { startedSwap: jest.fn() } },
-  transactions: { getTxRouter: () => 'receipt' }, routing: { redirectTo: jest.fn() },
+  transactions: { getTxRouter: () => 'receipt', getLink: () => 'receipt' }, routing: { redirectTo: jest.fn() },
 }))
 jest.mock('redux/actions', () => ({
   core: { getWallet: jest.fn() },
   eth: { sendReadyTransaction: jest.fn() },
+  erc20: { approve: jest.fn() },
+  notifications: { show: jest.fn() },
 }))
 jest.mock('pages/Exchange/QuickSwap/constants', () => ({
   COIN_DECIMALS: 18, GWEI_DECIMALS: 9, MAX_PERCENT: 100,
@@ -61,6 +63,7 @@ const quote = { ...price, to: address('4'), data: '0x12ab', value: '0', chainId:
 const get = apiLooper.get as jest.Mock
 const allowance = erc20Like.erc20.readAllowance as jest.Mock
 const send = actions.eth.sendReadyTransaction as jest.Mock
+const approve = actions.erc20.approve as jest.Mock
 const lastProps = (component: unknown) => (component as jest.Mock).mock.calls.slice(-1)[0]?.[0]
 const input = () => lastProps(InputForm)
 const button = () => lastProps(Button)
@@ -84,6 +87,7 @@ beforeEach(() => {
     })
   get.mockReset().mockResolvedValue(price)
   send.mockReset().mockResolvedValue('receipt')
+  approve.mockReset().mockResolvedValue('receipt')
   allowance.mockReset().mockResolvedValue('4')
   root = createRoot(document.createElement('div'))
   act(() => {
@@ -181,5 +185,81 @@ test('a higher final fee than the available native balance stops confirmation', 
   expect(review()).toBeUndefined()
   expect(button().disabled).toBe(true)
   expect(input().parentState.swapFee).toBe('1.2')
+  expect(send).not.toHaveBeenCalled()
+})
+
+test.each(['a', 'b', 'ETH'])('losing the %s wallet after review stops confirmation', async missing => {
+  await openReview()
+  const lookup = actions.core.getWallet as jest.Mock
+  const getWallet = lookup.getMockImplementation()!
+  lookup.mockImplementation(query => query.currency === missing ? false : getWallet(query))
+  await act(async () => { await review().onSwap() })
+  expect(send).not.toHaveBeenCalled()
+  expect(input().parentState.reviewOpen).toBe(false)
+})
+
+test('removing the wallet clears the pending approval and does not request another quote', async () => {
+  allowance.mockResolvedValue('0')
+  await requestPrice()
+  expect(input().parentState.needApproveA).toBe(true)
+  ;(actions.core.getWallet as jest.Mock).mockReturnValue(false)
+  act(() => { input().updateWallets() })
+  expect(input().parentState.needApproveA).toBe(false)
+  expect(input().parentState.receivedAmount).toBe('')
+  expect(button().disabled).toBe(true)
+  expect(get).toHaveBeenCalledTimes(1)
+})
+
+test('changing accounts invalidates the displayed approval before the button can dispatch', async () => {
+  allowance.mockResolvedValue('0')
+  await requestPrice()
+  expect(input().parentState.needApproveA).toBe(true)
+  owner = address('d')
+  await act(async () => { await button().onClick() })
+  expect(approve).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('the allowance check and one approval use the same spender, including on double click', async () => {
+  allowance.mockResolvedValueOnce('0')
+  await requestPrice()
+  const submit = button().onClick
+  await act(async () => { await Promise.all([submit(), submit()]) })
+  expect(approve).toHaveBeenCalledTimes(1)
+  expect(approve).toHaveBeenCalledWith({ name: '{eth}a', amount: '2', to: allowance.mock.calls[0][0].spender })
+  expect(input().parentState.needApproveA).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('editing the amount invalidates an approval handler kept from the prior render', async () => {
+  allowance.mockResolvedValueOnce('0')
+  await requestPrice()
+  const submit = button().onClick
+  act(() => { input().setSpendedAmount('5') })
+  await act(async () => { await submit() })
+  expect(approve).not.toHaveBeenCalled()
+})
+
+test('switching wallet type at the same address invalidates a reviewed transaction', async () => {
+  await openReview()
+  const lookup = actions.core.getWallet as jest.Mock
+  const getWallet = lookup.getMockImplementation()!
+  lookup.mockImplementation(query => ({ ...getWallet(query), isMetamask: true }))
+  await act(async () => { await review().onSwap() })
+  expect(send).not.toHaveBeenCalled()
+  expect(input().parentState.reviewOpen).toBe(false)
+})
+
+test('a provider rejection releases the approval button for a fresh attempt', async () => {
+  allowance.mockResolvedValueOnce('0')
+  await requestPrice()
+  approve.mockRejectedValueOnce(new Error('rejected'))
+  await act(async () => { await button().onClick() })
+  expect(input().parentState.isPending).toBe(false)
+  expect(input().parentState.error.message).toBe('rejected')
+  allowance.mockResolvedValueOnce('0')
+  await act(async () => { await input().onInputDataChange() })
+  await act(async () => { await button().onClick() })
+  expect(approve).toHaveBeenCalledTimes(2)
   expect(send).not.toHaveBeenCalled()
 })

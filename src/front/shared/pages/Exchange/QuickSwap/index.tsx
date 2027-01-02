@@ -156,15 +156,9 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       }
     }
 
-    const baseChainWallet = actions.core.getWallet({
-      currency: spendedCurrency.blockchain || spendedCurrency.value,
-    })
-    const fromWallet = actions.core.getWallet({
-      currency: spendedCurrency.value,
-    })
-    const toWallet = actions.core.getWallet({
-      currency: receivedCurrency.value,
-    })
+    const baseChainWallet = formWallet(spendedCurrency.blockchain || spendedCurrency.value)
+    const fromWallet = formWallet(spendedCurrency.value)
+    const toWallet = formWallet(receivedCurrency.value)
 
     this.state = {
       error: null,
@@ -174,6 +168,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       onlyAggregator,
       onlySource,
       activeSection,
+      sourceChecked: false,
       needApproveA: false,
       needApproveB: false,
       externalExchangeReference: null,
@@ -185,10 +180,10 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       baseChainWallet,
       spendedCurrency,
       spendedAmount: '',
-      fromWallet: fromWallet || {},
+      fromWallet,
       receivedCurrency,
       receivedAmount: '',
-      toWallet: toWallet || {},
+      toWallet,
       sourceAction: Actions.Swap,
       slippage: 0.5,
       userDeadline: 20,
@@ -303,12 +298,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
       this.updateBaseChainWallet(spendedCurrency)
 
-      const fromWallet = actions.core.getWallet({
-        currency: spendedCurrency.value,
-      })
-      const toWallet = actions.core.getWallet({
-        currency: receivedCurrency.value,
-      })
+      const fromWallet = formWallet(spendedCurrency.value)
+      const toWallet = formWallet(receivedCurrency.value)
 
       this.setState(() => ({
         wrongNetwork,
@@ -412,9 +403,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
   updateBaseChainWallet = (currencyItem: CurrencyMenuItem) => {
     const { coin, blockchain } = getCoinInfo(currencyItem.value)
-    const baseChainWallet = actions.core.getWallet({
-      currency: blockchain || coin,
-    })
+    const baseChainWallet = formWallet(blockchain || coin)
 
     this.setState(() => ({
       baseChainWallet,
@@ -441,12 +430,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
     this.updateBaseChainWallet(spendedCurrency)
 
-    const fromWallet = actions.core.getWallet({
-      currency: spendedCurrency.value,
-    })
-    const toWallet = actions.core.getWallet({
-      currency: receivedCurrency.value,
-    })
+    const fromWallet = formWallet(spendedCurrency.value)
+    const toWallet = formWallet(receivedCurrency.value)
 
     if (!sameAsset(this.state.fromWallet, fromWallet) || !sameAsset(this.state.toWallet, toWallet)) {
       this.cancelInputRead()
@@ -504,7 +489,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       () => ({
         receivedList,
         receivedCurrency: receivedList[0],
-        toWallet: actions.core.getWallet({ currency: receivedList[0].value }),
+        toWallet: formWallet(receivedList[0].value),
       }),
       async () => {
         this.resetSwapData()
@@ -542,16 +527,21 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   onInputDataChange = async () => {
     if (this.closed) return
     this.reads.cancel()
-    const { activeSection, wrongNetwork, network, receivedCurrency, fromWallet, toWallet } = this.state
-    if (wrongNetwork || !network || receivedCurrency?.notExist || !fromWallet || !toWallet) {
-      this.setState({ receivedAmount: '', isPending: false, swapData: undefined, reviewOpen: false, currentLiquidityPair: null })
+    const { activeSection, wrongNetwork, network, receivedCurrency, fromWallet, toWallet, baseChainWallet } = this.state
+    if (wrongNetwork || !network || receivedCurrency?.notExist ||
+        !fromWallet.currency || !toWallet.currency || !baseChainWallet.currency) {
+      this.setState({
+        receivedAmount: '', isPending: false, swapData: undefined, reviewOpen: false, currentLiquidityPair: null,
+        needApproveA: false, needApproveB: false, swapFee: '', uniV3PoolsByFee: [], uniV3ActivePoolFee: 0,
+        isWrapUnwrap: false, sourceChecked: false,
+      })
       return
     }
 
     if (activeSection === Sections.Source) {
-      this.setState({ error: null, isPending: true, swapData: undefined, blockReason: undefined })
+      this.setState({ error: null, isPending: true, swapData: undefined, blockReason: undefined, sourceChecked: false })
       return this.reads.run(this.loadSourceQuote, result => {
-        if (result) this.setState({ ...result, isPending: false })
+        if (result) this.setState({ ...result, isPending: false, sourceChecked: true })
       }, error => {
         this.setState({
           currentLiquidityPair: null, uniV3PoolsByFee: [], uniV3ActivePoolFee: 0,
@@ -611,24 +601,36 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
   finalizeApiSwapData = async () => {
     if (this.closed || this.state.isSourceMode || !this.state.swapData ||
-        this.state.needApproveA || this.isApiRequestBlocking()) return
+        this.state.needApproveA || this.isApiRequestBlocking() || !this.currentWallets()) return
     await this.loadApiQuote('/quote')
   }
 
-  isCurrentReview = (data: ComponentState['swapData']) => {
-    const { reviewOpen, swapData, spendedCurrency, receivedCurrency, fromWallet, toWallet, spendedAmount, swapFee } = this.state
-    if (this.closed || !reviewOpen || data !== swapData || this.isApiRequestBlocking()) return false
+  private currentWallets = () => {
+    const { spendedCurrency, receivedCurrency, fromWallet, toWallet, baseChainWallet } = this.state
     const wallet = actions.core.getWallet({ currency: spendedCurrency.value })
     const base = actions.core.getWallet({ currency: spendedCurrency.blockchain || spendedCurrency.value })
-    return sameAsset(fromWallet, wallet) && sameAsset(toWallet, actions.core.getWallet({ currency: receivedCurrency.value })) &&
-      canCoverSwap(wallet, base, spendedAmount, swapFee)
+    const receiving = actions.core.getWallet({ currency: receivedCurrency.value })
+    if (!wallet || !base || !receiving || !wallet.address || !base.address || !receiving.address) return
+    if (!sameAsset(fromWallet, wallet) || !sameAsset(toWallet, receiving) || !sameAsset(baseChainWallet, base)) return
+    return { wallet, base }
+  }
+
+  isCurrentSelection = (snapshot: ComponentState, target?: string) =>
+    !this.closed && snapshot === this.state && !snapshot.isPending && !snapshot.wrongNetwork &&
+    (!snapshot.isSourceMode || snapshot.sourceChecked) && target === this.getApprovalTarget() && !!this.currentWallets()
+
+  isCurrentReview = (data: ComponentState['swapData']) => {
+    const { reviewOpen, swapData, spendedAmount, swapFee } = this.state
+    if (this.closed || !reviewOpen || data !== swapData || this.isApiRequestBlocking()) return false
+    const current = this.currentWallets()
+    return !!current && canCoverSwap(current.wallet, current.base, spendedAmount, swapFee)
   }
 
   closeReview = () => this.setState({ reviewOpen: false })
 
   getHasUniSwapV3 = () => {
     const { network } = this.state
-    return config && config.UNISWAP_V3_CONTRACTS && config.UNISWAP_V3_CONTRACTS[network.networkVersion]
+    return network && config?.UNISWAP_V3_CONTRACTS?.[network.networkVersion]
   }
 
   private loadSourceQuote = async (current: () => boolean) => {
@@ -677,12 +679,14 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
   private cancelInputRead = () => {
     if (this.reads.cancel()) this.setPending(false)
-    if (!this.state.isSourceMode) this.setState({ reviewOpen: false, swapData: undefined, swapFee: '' })
+    if (this.state.isSourceMode) this.setState({ sourceChecked: false })
+    else this.setState({ reviewOpen: false, swapData: undefined, swapFee: '' })
   }
 
   setSpendedAmount = (value) => {
     this.cancelInputRead()
     this.setState(() => ({
+      needApproveA: false, needApproveB: false,
       spendedAmount: value,
     }))
   }
@@ -690,6 +694,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   setReceivedAmount = (value) => {
     this.cancelInputRead()
     this.setState(() => ({
+      needApproveB: false,
       receivedAmount: value,
     }))
   }
@@ -767,7 +772,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   updateSpendedSide = async () => {
     const { spendedCurrency } = this.state
 
-    const fromWallet = actions.core.getWallet({ currency: spendedCurrency.value })
+    const fromWallet = formWallet(spendedCurrency.value)
 
     this.setState(
       () => ({
@@ -787,7 +792,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
     this.setState(
       () => ({
-        toWallet: actions.core.getWallet({ currency: receivedCurrency.value }),
+        toWallet: formWallet(receivedCurrency.value),
       }),
       async () => {
         await this.onInputDataChange()
@@ -1160,6 +1165,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
                     onInputDataChange={this.onInputDataChange}
                     finalizeApiSwapData={this.finalizeApiSwapData}
                     closeReview={this.closeReview}
+                    isCurrentSelection={this.isCurrentSelection}
                     isCurrentReview={this.isCurrentReview}
                     baseChainWallet={baseChainWallet}
                     useUniSwapV3={useUniSwapV3}
@@ -1176,6 +1182,11 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       </>
     )
   }
+}
+
+// Render the form even while an account or token is unavailable.
+function formWallet(currency: string): IUniversalObj {
+  return actions.core.getWallet({ currency }) || {}
 }
 
 const QuickSwapConnected = connect(({ currencies, user, oneinch }) => ({

@@ -4,6 +4,10 @@ import { COIN_DECIMALS, MAX_PERCENT, GWEI_DECIMALS } from './constants'
 import type { ServiceFee, SwapData } from './types'
 
 type Asset = {
+  currency?: string
+  tokenKey?: string
+  standard?: string
+  isMetamask?: boolean
   address?: string
   contractAddress?: string
   isToken?: boolean
@@ -21,7 +25,9 @@ function decimals(asset: Asset) {
 
 export function sameAsset(a: Asset, b: Asset) {
   return a?.address === b?.address && a?.contractAddress === b?.contractAddress &&
-    a?.decimals === b?.decimals && a?.isToken === b?.isToken
+    a?.decimals === b?.decimals && a?.isToken === b?.isToken &&
+    a?.currency === b?.currency && a?.tokenKey === b?.tokenKey && a?.standard === b?.standard &&
+    !!a?.isMetamask === !!b?.isMetamask
 }
 
 export function canCoverSwap(wallet: Asset, base: Asset, spend: string, swapFee: string) {
