@@ -21,6 +21,7 @@
     "core:build:umd": "NODE_ENV=production webpack --config webpack.config.babel.js",
     "core:build:umd:win": "webpack --config webpack.config.babel.js",
     "test:btc_send": "cross-env CONFIG=testnet.dev jest tests/unit/btcSend.test.ts",
+    "check:wordpress": "bash scripts/check-wordpress.sh",
     "check:architecture": "node --test scripts/check-architecture.test.cjs && node scripts/check-architecture.cjs",
     "check:domain": "tsc -p tsconfig.domain.json --noEmit",
     "check:pr": "npm run check:architecture && npm run check:domain && npm run test:unit",
