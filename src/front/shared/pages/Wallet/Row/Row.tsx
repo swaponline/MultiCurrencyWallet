@@ -27,10 +27,6 @@ type RowProps = {
   itemData: IUniversalObj
   // from store
   activeFiat?: string
-  ethDataHelper?: {
-    address: string
-    privateKey: string
-  }
   history?: IUniversalObj
   intl?: IUniversalObj
   multisigStatus?: any
@@ -56,27 +52,7 @@ const langLabels = defineMessages({
 })
 
 @withRouter
-@connect(
-  (
-    {
-      user: {
-        activeFiat,
-        ethData: {
-          address,
-          privateKey,
-        },
-        multisigStatus,
-      }
-    }
-  ) => ({
-    activeFiat,
-    multisigStatus,
-    ethDataHelper: {
-      address,
-      privateKey,
-    },
-  })
-)
+@connect(({ user: { activeFiat, multisigStatus } }) => ({ activeFiat, multisigStatus }))
 @cssModules(styles, { allowMultiple: true })
 class Row extends Component<RowProps, RowState> {
   constructor(props) {
@@ -401,15 +377,9 @@ class Row extends Component<RowProps, RowState> {
   }
 
   copyPrivateKey = () => {
-    const {
-      itemData: { address, privateKey, fullName },
-      ethDataHelper,
-    } = this.props
-
-    actions.modals.open(constants.modals.PrivateKeysModal, {
-      key: address === ethDataHelper?.address ? ethDataHelper?.privateKey : privateKey,
-      fullName,
-    })
+    const { address, currency, tokenKey, fullName, isMetamask } = this.props.itemData
+    if (!address || isMetamask || config.opts.hideShowPrivateKey) return
+    actions.modals.open(constants.modals.PrivateKeysModal, { address, currency, tokenKey, fullName })
   }
 
   handleShowMnemonic = () => {
@@ -551,7 +521,7 @@ class Row extends Component<RowProps, RowState> {
         action: this.copy,
         disabled: !mnemonicSaved,
       },
-      !config.opts.hideShowPrivateKey && {
+      !config.opts.hideShowPrivateKey && !itemData.isMetamask && !!itemData.address && {
         id: 1012,
         title: (
           <FormattedMessage

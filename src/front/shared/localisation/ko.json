@@ -3857,6 +3857,13 @@
     ]
   },
   {
+    "id": "walletKeyUnavailable",
+    "message": "이 지갑의 개인 키를 사용할 수 없습니다.",
+    "files": [
+      "src/front/shared/components/modals/PrivateKeysModal/PrivateKeysModal.tsx"
+    ]
+  },
+  {
     "id": "privateKeyCurrency",
     "message": "Your {cur} private key",
     "files": [

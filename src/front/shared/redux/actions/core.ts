@@ -13,6 +13,7 @@ import metamask from 'helpers/metamask'
 import { getAccount, getChainId } from '@wagmi/core'
 import { wagmiConfig } from 'lib/appkit'
 import { AddressType } from 'domain/address'
+import { walletView } from 'common/domain/walletSelection'
 
 import TOKEN_STANDARDS from 'helpers/constants/TOKEN_STANDARDS'
 
@@ -518,6 +519,8 @@ const getWallets = (options: IUniversalObj = {}) => {
       }
     : null
 
+  // This list also backs window.getWallets. Project every store record, including
+  // nested multisig entries, onto the public display fields before returning it.
   const allData = [
     ...(
       !enabledCurrencies
@@ -679,9 +682,7 @@ const getWallets = (options: IUniversalObj = {}) => {
     ...((!enabledCurrencies || enabledCurrencies.ghost) && !onlyEvmWallets ? [ghostData] : []),
     ...((!enabledCurrencies || enabledCurrencies.next) && !onlyEvmWallets ? [nextData] : []),
     ...tokenWallets,
-  ].map(({ account, keyPair, ...data }) => ({
-    ...data,
-  }))
+  ].map(walletView)
 
   const data = allData.filter((item) => item?.address && item?.currency && withoutExternal ? !item.isMetamask : true)
 

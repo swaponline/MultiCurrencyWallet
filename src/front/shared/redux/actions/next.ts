@@ -1,3 +1,4 @@
+import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
 import { BigNumber } from 'bignumber.js'
@@ -110,8 +111,9 @@ const login = (
     fullName: 'NEXT.coin',
   }
 
-  window.getNextAddress = () => data.address
-  window.getNextData = () => data
+  const { address, publicKey, currency, fullName } = data
+  window.getNextAddress = () => address
+  window.getNextData = walletReader({ address, publicKey, currency, fullName })
 
   reducers.user.setAuthData({
     name: 'nextData',
