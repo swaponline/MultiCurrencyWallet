@@ -1,5 +1,4 @@
 import { FormattedMessage } from 'react-intl'
-import { useState } from 'react'
 import { Modal } from 'components/modal'
 import Button from 'components/controls/Button/Button'
 import UserInfo from './UserInfo'
@@ -10,7 +9,7 @@ interface Props {
   onClose: VoidFunction
   history: any,
   isPending: boolean,
-  data: SwapData | undefined
+  data: SwapData
 }
 
 export default function ReviewSwapModal(props: Props & SwapInfo) {
@@ -30,13 +29,6 @@ export default function ReviewSwapModal(props: Props & SwapInfo) {
     fromWallet,
     toWallet,
   } = props
-
-  const [isSwapStarted, setIsSwapStarted] = useState(false)
-
-  const startSwap = () => {
-    setIsSwapStarted(true)
-    onSwap()
-  }
 
   return (
     <Modal
@@ -62,12 +54,12 @@ export default function ReviewSwapModal(props: Props & SwapInfo) {
             serviceFee={serviceFee}
           />
         )}
-        {isSwapStarted && (
+        {isPending && (
           <p className="swapInProgressMessage">
             <FormattedMessage id="waitUntilSwapComplete" defaultMessage="Please wait until the swap is complete" />
           </p>
         )}
-        <Button pending={isPending} disabled={isPending} onClick={startSwap} brand fullWidth>
+        <Button pending={isPending} disabled={isPending} onClick={onSwap} brand fullWidth>
           <FormattedMessage id="swap" defaultMessage="Swap" />
         </Button>
       </div>
