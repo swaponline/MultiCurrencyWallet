@@ -36,9 +36,11 @@ import Switching from 'components/controls/Switching/Switching'
 import AddressSelect from './AddressSelect/AddressSelect'
 import { AddressType, AddressRole } from 'domain/address'
 import { SwapMode } from 'domain/swap'
+import { selectOffer, type Offer } from 'common/domain/offers'
 import NetworkStatus from 'components/NetworkStatus/NetworkStatus'
 import Orders from './Orders/Orders'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
+import erc20Like from 'helpers/erc20Like'
 import turboSwap from 'common/helpers/turboSwap'
 import Toggle from 'components/controls/Toggle/Toggle'
 import TurboIcon from 'shared/components/ui/TurboIcon/TurboIcon'
@@ -84,12 +86,12 @@ type Address = {
 type ExchangeState = {
   haveAmount: number
   getAmount: number
-  goodRate: number
+  goodRate: number | BigNumber
   maxAmount: number
   haveFiat: number
   exHaveRate?: number
   exGetRate?: number
-  maxBuyAmount: number
+  maxBuyAmount: number | BigNumber
   
   getFiat: string
   haveCurrency: string
@@ -120,7 +122,7 @@ type ExchangeState = {
   balances: any
   pairFees: any
   directionOrders: IUniversalObj[]
-  filteredOrders: IUniversalObj[]
+  filteredOrders: Offer[]
   desclineOrders: Swap[] | []
 
   fromAddress: Address
@@ -129,7 +131,16 @@ type ExchangeState = {
 
 const isWidgetBuild = config && config.isWidget
 const isChromeExtention = config && config.dir === 'chrome-extension/application'
-const bannedPeers = {} // rejected swap peers
+// A decline or timeout makes the peer a last resort for three minutes.
+const deferredUntil = new Map<string, number>()
+
+function deferPeer(peer: string) {
+  const now = Math.floor(Date.now() / 1000)
+  deferredUntil.forEach((until, id) => {
+    if (until <= now) deferredUntil.delete(id)
+  })
+  deferredUntil.set(peer, now + 180)
+}
 
 @connect(
   ({
@@ -238,7 +249,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     } = this.getAddressesDataByCurrencies({haveCurrency, getCurrency})
 
     this.state = {
-      isTokenSell: erc20Like.isToken({ name: haveCurrency }),
+      isTokenSell: isConfiguredToken({ name: haveCurrency }),
       isPendingTokenApprove: false,
       hasTokenAllowance: false,
       haveCurrency,
@@ -472,7 +483,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { haveCurrency, haveAmount } = this.state
 
     if (prevHaveCurrency !== haveCurrency) {
-      const isTokenSell = erc20Like.isToken({ name: haveCurrency })
+      const isTokenSell = isConfiguredToken({ name: haveCurrency })
 
       this.setState(() => ({
         isTokenSell,
@@ -1078,11 +1089,10 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     this.setState(() => ({ isWaitForPeerAnswer: true }))
 
-    // wait until not skip and ban peer
     const requestTimeoutSec = config && config.isWidgetBuild ? 60 : 30
 
     const requestTimeout = setTimeout(() => {
-      this.banPeer(peer)
+      deferPeer(peer)
       this.getLinkToDeclineSwap()
       this.setDeclinedOffer()
     }, requestTimeoutSec * 1000)
@@ -1096,7 +1106,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
           isWaitForPeerAnswer: false,
         }))
       } else {
-        this.banPeer(peer)
+        deferPeer(peer)
         this.getLinkToDeclineSwap()
         this.setDeclinedOffer()
       }
@@ -1214,190 +1224,54 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       return
     }
 
-    const sortedOrders = filteredOrders
-      .sort(
-        (a, b) =>
-          Number(b.buyAmount.dividedBy(b.sellAmount)) - Number(a.buyAmount.dividedBy(a.sellAmount))
-      )
-      .map((item, index) => {
-        const exRate = item.buyAmount.dividedBy(item.sellAmount)
-        const getAmount = new BigNumber(haveAmount).dividedBy(exRate).toString()
-
-        return {
-          sellAmount: item.sellAmount,
-          buyAmount: item.buyAmount,
-          exRate,
-          getAmount,
-          orderId: item.id,
-          peer: item.owner.peer,
-        }
-      })
-
-    const didFound = this.setOrderOnState(sortedOrders)
-
-    if (didFound) {
-      this.setState(() => ({
-        isNoAnyOrders: false,
-      }))
-    }
-  }
-
-  setOrderOnState = (orders) => {
-    const { haveAmount } = this.state
-
-    let maxAllowedSellAmount = new BigNumber(0)
-    let maxAllowedGetAmount = new BigNumber(0)
-    let maxAllowedBuyAmount = new BigNumber(0)
-
-    let isFound = false
-    let newState = {}
-
-    const findGoodOrder = (inOrders) => {
-      inOrders.forEach((item) => {
-        maxAllowedSellAmount = maxAllowedSellAmount.isLessThanOrEqualTo(item.sellAmount)
-          ? item.sellAmount
-          : maxAllowedSellAmount
-        maxAllowedBuyAmount = maxAllowedBuyAmount.isLessThanOrEqualTo(item.buyAmount)
-          ? item.buyAmount
-          : maxAllowedBuyAmount
-
-        if (new BigNumber(haveAmount).isLessThanOrEqualTo(item.buyAmount)) {
-          maxAllowedGetAmount = maxAllowedGetAmount.isLessThanOrEqualTo(item.getAmount)
-            ? new BigNumber(item.getAmount)
-            : maxAllowedGetAmount
-
-          isFound = true
-
-          newState = {
-            isNonOffers: false,
-            goodRate: item.exRate,
-            peer: item.peer,
-            orderId: item.orderId,
-          }
-        }
-      })
-    }
-
-    findGoodOrder(orders.filter((order) => !this.isPeerBanned(order.peer)))
-
-    if (!isFound) {
-      // check banned peers
-      findGoodOrder(orders.filter((order) => this.isPeerBanned(order.peer)))
-    }
-
-    if (isFound) {
-      this.setState((state) => ({
-        ...state,
-        ...newState,
-      }))
-    } else {
-      this.setState(() => ({
-        isNonOffers: true,
-        getFiat: Number(0).toFixed(2),
-      }))
-    }
-
-    const checkAmount = this.setAmountOnState(
-      maxAllowedSellAmount,
-      maxAllowedGetAmount,
-      maxAllowedBuyAmount
+    const now = Math.floor(Date.now() / 1000)
+    const { match, maxSell, maxReceive, maxBuy } = selectOffer(
+      filteredOrders,
+      haveAmount,
+      peer => (deferredUntil.get(peer) || 0) > now ? 'deferred' : 'normal'
     )
 
-    if (!checkAmount) {
+    if (match) {
+      this.setState({ ...match, isNonOffers: false, isNoAnyOrders: false })
+    } else {
+      this.setState({ isNonOffers: true, isNoAnyOrders: false, getFiat: '0.00' })
+    }
+
+    if (!this.setAmountOnState(maxSell, maxReceive, maxBuy)) {
       this.setNoOfferState()
     }
-
-    return true
   }
 
-  isPeerBanned(peerID) {
-    if (bannedPeers[peerID] && bannedPeers[peerID] > Math.floor(new Date().getTime() / 1000)) {
-      return true
-    }
-    return false
-  }
+  handleSetGetValue = ({ value }) => this.selectCurrency('get', value)
 
-  banPeer(peerID) {
-    const bannedPeersTimeout = 180 // 3 mins
-    bannedPeers[peerID] = Math.floor(new Date().getTime() / 1000) + bannedPeersTimeout
-  }
+  handleSetHaveValue = async ({ value }) => this.selectCurrency('have', value)
 
-  handleSetGetValue = ({ value }) => {
-    const { haveCurrency } = this.state
-
-    if (value === haveCurrency) {
+  selectCurrency = (side: 'get' | 'have', value: string) => {
+    const haveCurrency = side === 'have' ? value : this.state.haveCurrency
+    const getCurrency = side === 'get' ? value : this.state.getCurrency
+    if (haveCurrency === getCurrency) {
       this.flipCurrency()
-    } else {
-      const {
-        haveType,
-        fromAddress,
-        getType,
-        toAddress,
-      } = this.getAddressesDataByCurrencies({haveCurrency, getCurrency: value})
-
-      this.setState(
-        {
-          getCurrency: value,
-          getType,
-          toAddress,
-          haveCurrency,
-          haveType,
-          fromAddress,
-          pairFees: false,
-        },
-        () => {
-          const { haveCurrency, haveType, getCurrency, getType } = this.state
-          this.setDefaultCurrencyType(haveCurrency.toUpperCase(), haveType)
-          this.setDefaultCurrencyType(getCurrency.toUpperCase(), getType)
-          this.fetchPairFeesAndBalances()
-          this.changeUrl(haveCurrency, value)
-          actions.analytics.dataEvent({
-            action: 'exchange-click-selector',
-            label: `${haveCurrency}-to-${getCurrency}`,
-          })
-        }
-      )
+      return
     }
-  }
 
-  handleSetHaveValue = async ({ value }) => {
-    const { getCurrency } = this.state
+    const { haveType, fromAddress, getType, toAddress } =
+      this.getAddressesDataByCurrencies({ haveCurrency, getCurrency })
 
-    if (value === getCurrency) {
-      this.flipCurrency()
-    } else {
-      const {
-        haveType,
-        fromAddress,
-        getType,
-        toAddress,
-      } = this.getAddressesDataByCurrencies({haveCurrency: value, getCurrency})
-
-      this.setState(
-        {
-          haveCurrency: value,
-          haveType,
-          fromAddress,
-          getCurrency,
-          getType,
-          toAddress,
-          pairFees: false,
-        },
-        () => {
-          const { haveCurrency, haveType, getCurrency, getType } = this.state
-          this.setDefaultCurrencyType(haveCurrency.toUpperCase(), haveType)
-          this.setDefaultCurrencyType(getCurrency.toUpperCase(), getType)
-          this.fetchPairFeesAndBalances()
-          this.changeUrl(value, getCurrency)
-          actions.analytics.dataEvent({
-            action: 'exchange-click-selector',
-            label: `${haveCurrency}-to-${getCurrency}`,
-          })
-
-          this.checkPair()
-        }
-      )
-    }
+    this.setState(
+      { haveCurrency, haveType, fromAddress, getCurrency, getType, toAddress, pairFees: false },
+      () => {
+        const { haveCurrency, haveType, getCurrency, getType } = this.state
+        this.setDefaultCurrencyType(haveCurrency.toUpperCase(), haveType)
+        this.setDefaultCurrencyType(getCurrency.toUpperCase(), getType)
+        this.fetchPairFeesAndBalances()
+        this.changeUrl(haveCurrency, getCurrency)
+        actions.analytics.dataEvent({
+          action: 'exchange-click-selector',
+          label: `${haveCurrency}-to-${getCurrency}`,
+        })
+        if (side === 'have') this.checkPair()
+      }
+    )
   }
 
   applyAddress = (addressRole, addressData) => {

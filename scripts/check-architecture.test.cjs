@@ -28,3 +28,13 @@ test('keeps domain logic independent of API clients and applications independent
   assert.equal(violations('bot/ws.ts', "import 'components/Table'").length, 1)
   assert.deepEqual(violations('core/example.ts', "// import 'helpers'\nconst label = 'front'"), [])
 })
+
+test('domain code can only import domain modules and decimal arithmetic', () => {
+  const file = 'common/domain/example.ts'
+  for (const name of ['./network', 'domain/address', 'common/domain/swap', 'bignumber.js']) {
+    assert.deepEqual(violations(file, "import '" + name + "'"), [])
+  }
+  for (const name of ['web3', 'react', 'node:fs', 'axios', 'domain/../helpers', '../../../scripts']) {
+    assert.equal(violations(file, "import '" + name + "'").length, 1, name)
+  }
+})

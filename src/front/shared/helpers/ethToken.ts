@@ -1,9 +1,9 @@
 import config from './externalConfig'
-import erc20Like from 'common/erc20Like'
+import erc20Like from 'helpers/erc20Like'
 
 // TODO: =================================
 
-// ! Deprecated. Use common/erc20Like
+// ! Deprecated. Use helpers/erc20Like
 
 // TODO: =================================
 

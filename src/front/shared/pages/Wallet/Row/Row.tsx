@@ -1,7 +1,7 @@
 import { Component, Fragment } from 'react'
 import actions from 'redux/actions'
 import { connect } from 'redaction'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import { constants, metamask, utils, externalConfig } from 'helpers'
 import config from 'helpers/externalConfig'
 import { isMobile } from 'react-device-detect'
@@ -84,7 +84,7 @@ class Row extends Component<RowProps, RowState> {
     
     const { currency, itemData } = props
     const currencyName = currency.currency
-    const isToken = erc20Like.isToken({ name: currencyName })
+    const isToken = isConfiguredToken({ name: currencyName })
     const reduxActionName = itemData.standard || currencyName.toLowerCase()
 
     this.state = {

@@ -168,11 +168,11 @@ function InputForm(props: InputFormProps) {
 
   useEffect(() => {
     updateBalance(Direction.Spend, fromWallet)
-  }, [fromWalletData?.balance])
+  }, [fromWalletData?.address, fromWalletData?.balance])
 
   useEffect(() => {
     updateBalance(Direction.Receive, toWallet)
-  }, [toWalletData?.balance])
+  }, [toWalletData?.address, toWalletData?.balance])
 
   const [isBalanceFetching, setIsBalanceFetching] = useState(user.isBalanceFetching)
   const prevIsBalanceFetching = usePrevious(isBalanceFetching)

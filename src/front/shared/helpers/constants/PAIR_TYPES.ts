@@ -1,4 +1,3 @@
-export default Object.freeze({
-  BID: 'bid',
-  ASK: 'ask',
-})
+import pairTypes from 'common/domain/pairTypes'
+
+export default pairTypes

@@ -2,14 +2,13 @@ import Web3 from 'web3'
 import config from 'app-config'
 import TokenAbi from 'human-standard-token-abi'
 import { BigNumber } from 'bignumber.js'
+import { feeInNativeUnits } from 'common/domain/evmFees'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
-import TOKEN_STANDARDS from 'helpers/constants/TOKEN_STANDARDS'
-import { COIN_DATA, COIN_MODEL } from 'swap.app/constants/COINS'
-import ethLikeHelper from 'common/helpers/ethLikeHelper'
+import ethLikeHelper from 'helpers/ethLikeHelper'
 import utils from 'common/utils'
 import { feedback, metamask } from 'helpers'
 import getCoinInfo from 'common/coins/getCoinInfo'
-
+import isConfiguredToken from './isConfiguredToken'
 
 class erc20LikeHelper {
   readonly standard: string // (ex. erc20, bep20, erc20Matic, ...)
@@ -59,10 +58,7 @@ class erc20LikeHelper {
         : method
     const defaultGasLimit = this.defaultParams.limit[methodForLimit]
 
-    return new BigNumber(defaultGasLimit)
-      .multipliedBy(gasPrice)
-      .multipliedBy(1e-18)
-      .toNumber()
+    return feeInNativeUnits(defaultGasLimit, gasPrice)
   }
 
   estimateGasPrice = async (): Promise<number> => {
@@ -110,41 +106,10 @@ class erc20LikeHelper {
   }
 }
 
-const isToken = (params) => {
-  const { name } = params
-  const {
-    coin: coinName,
-    blockchain,
-  } = getCoinInfo(name)
-
-  if (!blockchain) return false
-
-  const isUTXOModel = COIN_DATA[name.toUpperCase()] && COIN_DATA[name.toUpperCase()].model === COIN_MODEL.UTXO
-  if (isUTXOModel) return false
-
-  for (const prop in TOKEN_STANDARDS) {
-    const standard = TOKEN_STANDARDS[prop].standard
-
-    if (!config[standard]) continue
-
-    const baseCurrency = TOKEN_STANDARDS[prop].currency
-    const lowerName = coinName.toLowerCase()
-
-    if (
-      Object.keys(config[standard])?.includes(lowerName) &&
-      name.toLowerCase().startsWith(`{${baseCurrency}}`)
-    ) {
-      return true
-    }
-  }
-
-  return false
-}
-
 const providers = config.web3
 
 export default {
-  isToken,
+  isToken: isConfiguredToken,
   erc20: new erc20LikeHelper({
     standard: 'erc20',
     currency: 'ETH',

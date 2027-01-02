@@ -1,5 +1,6 @@
 import { BASE_TOKEN_CURRENCY } from 'swap.app/constants/COINS'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
+import erc20Like from 'helpers/erc20Like'
 import helpers from 'helpers'
 import actions from 'redux/actions'
 
@@ -21,7 +22,7 @@ const getTokenBaseCurrency = (tokenKey) => {
 }
 
 const getTxRouter = (currency, txHash) => {
-  if (erc20Like.isToken({ name: currency })) {
+  if (isConfiguredToken({ name: currency })) {
     return `/token/${currency}/tx/${txHash}`
   }
 
