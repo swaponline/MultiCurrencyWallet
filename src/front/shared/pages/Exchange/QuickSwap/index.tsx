@@ -5,7 +5,6 @@ import { BigNumber } from 'bignumber.js'
 import { FormattedMessage } from 'react-intl'
 import CSSModules from 'react-css-modules'
 import getCoinInfo from 'common/coins/getCoinInfo'
-import utils from 'common/utils'
 import erc20Like from 'helpers/erc20Like'
 import { EVM_COIN_ADDRESS } from 'common/helpers/constants/ADDRESSES'
 import {
@@ -25,7 +24,7 @@ import { needsApproval } from 'common/domain/tokenAllowance'
 import { createLatestRead } from 'common/helpers/latestRead'
 import { createPairLookup } from './liquidityPair'
 import { readSourceQuote } from './sourceQuote'
-import { buildApiSwapParams, estimateApiSwapData } from './swapApi'
+import { canCoverSwap, readApiQuote, sameAsset } from './swapApi'
 import {
   ComponentState,
   Direction,
@@ -36,7 +35,6 @@ import {
 } from './types'
 import {
   SWAP_API,
-  GWEI_DECIMALS,
   COIN_DECIMALS,
   API_GAS_LIMITS,
   MAX_PERCENT,
@@ -170,7 +168,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
 
     this.state = {
       error: null,
-      liquidityErrorMessage: '',
+      reviewOpen: false,
       isPending: false,
       isSourceMode,
       onlyAggregator,
@@ -327,6 +325,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
         currentLiquidityPair: null,
         receivedAmount: '',
         swapData: undefined,
+        reviewOpen: false,
         isPending: false,
       }), this.onInputDataChange)
     }
@@ -449,10 +448,12 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       currency: receivedCurrency.value,
     })
 
-    this.setState(() => ({
-      fromWallet,
-      toWallet,
-    }))
+    if (!sameAsset(this.state.fromWallet, fromWallet) || !sameAsset(this.state.toWallet, toWallet)) {
+      this.cancelInputRead()
+      this.setState({ fromWallet, toWallet, receivedAmount: '' }, this.onInputDataChange)
+    } else {
+      this.setState({ fromWallet, toWallet })
+    }
   }
 
   saveOptionsInStorage = () => {
@@ -512,11 +513,11 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   reportError = (error: IError) => {
-    const { liquidityErrorMessage } = this.state
-    const possibleNoLiquidity = JSON.stringify(error)?.match(/INSUFFICIENT_ASSET_LIQUIDITY/)
-    const insufficientSlippage = JSON.stringify(error)?.match(/IncompleteTransformERC20Error/)
+    const liquidityErrorMessage = error.message?.match(/[0-9a-zA-Z]+: K\b/)
+    const possibleNoLiquidity = error.message?.includes('INSUFFICIENT_ASSET_LIQUIDITY')
+    const insufficientSlippage = error.message?.includes('IncompleteTransformERC20Error')
     const notEnoughBalance = error.message?.match(/(N|n)ot enough .* balance/)
-    const notApproved = JSON.stringify(error)?.match(/SenderNotAuthorizedError/)
+    const notApproved = error.message?.includes('SenderNotAuthorizedError')
 
     if (possibleNoLiquidity) {
       this.setBlockReason(BlockReasons.NoLiquidity)
@@ -530,10 +531,6 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       this.setBlockReason(BlockReasons.NotApproved)
     } else {
       this.setBlockReason(BlockReasons.Unknown)
-
-      console.group('%c Swap', 'color: red;')
-      console.error(error)
-      console.groupEnd()
     }
 
     this.setState(() => ({
@@ -547,7 +544,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     this.reads.cancel()
     const { activeSection, wrongNetwork, network, receivedCurrency, fromWallet, toWallet } = this.state
     if (wrongNetwork || !network || receivedCurrency?.notExist || !fromWallet || !toWallet) {
-      this.setState({ receivedAmount: '', isPending: false, swapData: undefined, currentLiquidityPair: null })
+      this.setState({ receivedAmount: '', isPending: false, swapData: undefined, reviewOpen: false, currentLiquidityPair: null })
       return
     }
 
@@ -564,169 +561,70 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       })
     }
 
-    if (activeSection === Sections.Aggregator) {
-      await this.reads.run(
-        () => this.needsApproval(fromWallet, this.state.spendedAmount),
-        needApproveA => this.setState({ needApproveA, error: null }, this.fetchApiSwapPrice),
-        this.reportError,
-      )
-    }
+    if (activeSection === Sections.Aggregator) await this.loadApiQuote('/price')
   }
 
-  tryToSkipValidation = (error): boolean => {
-    const { code, reason, values } = JSON.parse(error.message)
-    const INVALID_TX_CODE = 105
-    const transactionError = code === INVALID_TX_CODE && reason === 'Error'
-    const insufficientSlippage = reason === 'IncompleteTransformERC20Error'
-
-    if (transactionError && !insufficientSlippage) {
-      const liquidityError = values.message.match(/^[0-9a-zA-Z]+: K$/m)
-
-      if (liquidityError) {
-        this.setState(() => ({
-          liquidityErrorMessage: liquidityError[0],
-        }))
-      }
-
-      return true
-    }
-
-    return false
-  }
-
-  fetchApiSwapPrice = async () => {
+  private loadApiQuote = async (route: '/price' | '/quote') => {
     const {
-      isSourceMode,
-      network,
-      spendedAmount,
-      isPending,
-      zeroxApiKey,
-      slippage,
-      fromWallet,
-      toWallet,
-      serviceFee,
-      baseChainWallet,
-      gasLimit,
-      gasPrice,
+      network, spendedAmount, zeroxApiKey, slippage, fromWallet, toWallet, serviceFee,
+      baseChainWallet, gasLimit, gasPrice,
     } = this.state
-
-    if (!isSourceMode && !zeroxApiKey) {
-      return console.log('%c0x API key is not set', 'color:red')
+    const amount = new BigNumber(spendedAmount)
+    const chainId = network.networkVersion
+    const api = SWAP_API[chainId]
+    const spender = this.getApprovalTarget()
+    const reset = { reviewOpen: false, swapData: undefined, swapFee: '', receivedAmount: '' }
+    if (!api || !spender || !zeroxApiKey || !amount.isFinite() || !amount.gt(0)) {
+      this.setState({ ...reset, isPending: false, needApproveA: false })
+      return
     }
 
-    const dontFetch = (
-      new BigNumber(spendedAmount).isNaN()
-      || new BigNumber(spendedAmount).isEqualTo(0)
-      || isPending
-    )
+    const input = {
+      route, chainId, spender, slippage, spendedAmount, fromWallet, toWallet, gasLimit, gasPrice,
+      serviceFee, zeroxApiKey,
+      affiliateAddress: window.STATISTICS_ENABLED ? externalConfig.swapContract.affiliateAddress : undefined,
+    }
 
-    if (dontFetch) return
-
-    this.setState(() => ({
-      isPending: true,
-      blockReason: undefined,
-    }))
-
-    let repeatRequest = true
-    const params = buildApiSwapParams({
-      route: '/price',
-      slippage,
-      spendedAmount,
-      fromWallet,
-      toWallet,
-      serviceFee,
-      zeroxApiKey,
-    })
-    let { headers, endpoint } = params
-
-    while (repeatRequest) {
-      const swap: any = await apiLooper.get(SWAP_API[network.networkVersion].name, endpoint, {
-        headers,
-        sourceError: true,
-        reportErrors: (error: IError) => {
-          if (!repeatRequest) {
-            this.reportError(error)
-          }
-        },
-      })
-
-      if (!(swap instanceof Error)) {
-        repeatRequest = false
-
-        const data = await estimateApiSwapData({
-          data: swap,
-          withoutValidation: endpoint.match(/skipValidation/),
-          baseChainWallet,
-          toWallet,
-          gasLimit,
-          gasPrice,
-          onError: this.reportError,
-        })
-        console.log('SWAP PRICE response', data)
-        this.setState(() => ({ ...data }))
-      } else if (this.tryToSkipValidation(swap)) {
-        const p = buildApiSwapParams({
-          route: '/price',
-          skipValidation: true,
-          slippage,
-          spendedAmount,
-          fromWallet,
-          toWallet,
-          serviceFee,
-          zeroxApiKey,
-        })
-        headers = p.headers
-        endpoint = p.endpoint
-      } else {
-        this.reportError(swap)
-        repeatRequest = false
+    this.setState({ ...reset, isPending: true, error: null, blockReason: undefined })
+    await this.reads.run(async current => {
+      const needApproveA = await this.needsApproval(fromWallet, spendedAmount)
+      if (!current()) return
+      if (route === '/quote' && needApproveA) return { ...reset, needApproveA }
+      const result = await readApiQuote(input, {
+        get: (endpoint, headers) => apiLooper.get(api.name, endpoint, {
+          headers, sourceError: true, ignoreErrors: true,
+        }),
+        estimateGas: data => actions[baseChainWallet.currency.toLowerCase()].estimateGas(data),
+      }, current)
+      if (result) {
+        const { fromWallet, baseChainWallet } = this.state
+        const reviewOpen = route === '/quote' && canCoverSwap(fromWallet, baseChainWallet, spendedAmount, result.swapFee)
+        return { ...result, needApproveA, reviewOpen }
       }
-    }
+    }, result => {
+      if (result) this.setState({ ...result, isPending: false })
+    }, error => {
+      this.setState({ ...reset, needApproveA: false })
+      this.reportError(error)
+    })
   }
 
   finalizeApiSwapData = async () => {
-    const {
-      network,
-      spendedAmount,
-      zeroxApiKey,
-      slippage,
-      fromWallet,
-      toWallet,
-      serviceFee,
-      baseChainWallet,
-      gasLimit,
-      gasPrice,
-    } = this.state
-
-    const { headers, endpoint } = buildApiSwapParams({
-      route: '/quote',
-      slippage,
-      spendedAmount,
-      fromWallet,
-      toWallet,
-      serviceFee,
-      zeroxApiKey,
-    })
-
-    this.resetSwapData()
-    this.setState(() => ({
-      swapFee: '',
-      isPending: true,
-    }))
-    const rawQuote: any = await apiLooper.get(SWAP_API[network.networkVersion].name, endpoint, {
-      headers,
-      sourceError: true,
-      reportErrors: this.reportError,
-    })
-    const data = await estimateApiSwapData({
-      data: rawQuote,
-      baseChainWallet,
-      toWallet,
-      gasLimit,
-      gasPrice,
-    })
-    this.setState(() => ({ ...data }))
+    if (this.closed || this.state.isSourceMode || !this.state.swapData ||
+        this.state.needApproveA || this.isApiRequestBlocking()) return
+    await this.loadApiQuote('/quote')
   }
+
+  isCurrentReview = (data: ComponentState['swapData']) => {
+    const { reviewOpen, swapData, spendedCurrency, receivedCurrency, fromWallet, toWallet, spendedAmount, swapFee } = this.state
+    if (this.closed || !reviewOpen || data !== swapData || this.isApiRequestBlocking()) return false
+    const wallet = actions.core.getWallet({ currency: spendedCurrency.value })
+    const base = actions.core.getWallet({ currency: spendedCurrency.blockchain || spendedCurrency.value })
+    return sameAsset(fromWallet, wallet) && sameAsset(toWallet, actions.core.getWallet({ currency: receivedCurrency.value })) &&
+      canCoverSwap(wallet, base, spendedAmount, swapFee)
+  }
+
+  closeReview = () => this.setState({ reviewOpen: false })
 
   getHasUniSwapV3 = () => {
     const { network } = this.state
@@ -778,7 +676,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   private cancelInputRead = () => {
-    if (this.reads.cancel() && this.state.isSourceMode) this.setPending(false)
+    if (this.reads.cancel()) this.setPending(false)
+    if (!this.state.isSourceMode) this.setState({ reviewOpen: false, swapData: undefined, swapFee: '' })
   }
 
   setSpendedAmount = (value) => {
@@ -802,8 +701,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   }
 
   resetSwapData = () => {
-    this.setState(() => ({ swapData: undefined }))
-    this.resetReceivedAmount()
+    this.cancelInputRead()
+    this.setState({ swapData: undefined, reviewOpen: false, receivedAmount: '', swapFee: '' })
   }
 
   switchUniV3SourcePool = (fee: number, poolAddress: string) => {
@@ -1057,28 +956,14 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       gasLimit,
     } = this.state
 
-    const wrongSlippage = slippage
-      && (new BigNumber(slippage).isEqualTo(0)
-        || new BigNumber(slippage).isGreaterThan(slippageMaxRange))
+    const price = new BigNumber(gasPrice)
+    const limit = new BigNumber(gasLimit)
 
-    const wrongGasPrice = new BigNumber(gasPrice).isPositive()
-      && new BigNumber(gasPrice).isGreaterThan(API_GAS_LIMITS.MAX_PRICE)
-
-    const wrongGasLimit = new BigNumber(gasLimit).isPositive()
-      && (new BigNumber(gasLimit).isLessThan(API_GAS_LIMITS.MIN_LIMIT)
-        || new BigNumber(gasLimit).isGreaterThan(API_GAS_LIMITS.MAX_LIMIT))
-
-    const wrongSettings = wrongGasPrice || wrongGasLimit || wrongSlippage
-    const noBalance = baseChainWallet.balanceError || new BigNumber(baseChainWallet.balance).isEqualTo(0)
-
-    return (
-      noBalance
-      || isPending
-      || wrongSettings
-      || new BigNumber(spendedAmount).isNaN()
-      || new BigNumber(spendedAmount).isEqualTo(0)
-      || new BigNumber(spendedAmount).isGreaterThan(fromWallet.balance)
-    )
+    return isPending || this.state.wrongNetwork ||
+      !canCoverSwap(fromWallet, baseChainWallet, spendedAmount, this.state.swapFee) ||
+      !(slippage > 0 && slippage <= slippageMaxRange) ||
+      (!!gasPrice && (!price.gt(0) || price.gt(API_GAS_LIMITS.MAX_PRICE))) ||
+      (!!gasLimit && (!limit.isInteger() || limit.lt(API_GAS_LIMITS.MIN_LIMIT) || limit.gt(API_GAS_LIMITS.MAX_LIMIT)))
   }
 
   createLimitOrder = () => {
@@ -1175,8 +1060,6 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
             <Settings
               isSourceMode={isSourceMode}
               stateReference={linked}
-              onInputDataChange={this.onInputDataChange}
-              resetSwapData={this.resetSwapData}
               slippage={slippage}
             />
           ) : (
@@ -1244,6 +1127,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
                 <>
                   <Feedback
                     network={network}
+                    swapFee={swapFee}
                     isSourceMode={isSourceMode}
                     wrongNetwork={wrongNetwork}
                     insufficientBalanceA={insufficientBalanceA}
@@ -1275,6 +1159,8 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
                     setPending={this.setPending}
                     onInputDataChange={this.onInputDataChange}
                     finalizeApiSwapData={this.finalizeApiSwapData}
+                    closeReview={this.closeReview}
+                    isCurrentReview={this.isCurrentReview}
                     baseChainWallet={baseChainWallet}
                     useUniSwapV3={useUniSwapV3}
                     hasUniSwapV3={hasUniSwapV3}

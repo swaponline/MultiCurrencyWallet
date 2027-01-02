@@ -1,15 +1,12 @@
 import { FormattedMessage } from 'react-intl'
-import { useState } from 'react'
+import { useRef } from 'react'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
-import utils from 'common/utils'
 import ADDRESSES from 'common/helpers/constants/ADDRESSES'
 import actions from 'redux/actions'
-import { feedback, externalConfig, constants, transactions, routing } from 'helpers'
+import { feedback, constants, transactions, routing } from 'helpers'
 import { ComponentState, BlockReasons, Actions, Direction } from './types'
 import {
-  SWAP_API,
-  GWEI_DECIMALS,
   COIN_DECIMALS,
   LIQUIDITY_SOURCE_DATA,
   SEC_PER_MINUTE,
@@ -34,6 +31,8 @@ type FooterProps = {
   setPending: (a: boolean) => void
   onInputDataChange: VoidFunction
   finalizeApiSwapData: () => Promise<void>
+  closeReview: () => void
+  isCurrentReview: (data: ComponentState['swapData']) => boolean
   baseChainWallet: IUniversalObj
 
   hasUniSwapV3: boolean
@@ -62,6 +61,8 @@ function Footer(props: FooterProps) {
     baseChainWallet,
     onInputDataChange,
     finalizeApiSwapData,
+    closeReview,
+    isCurrentReview,
     useUniSwapV3,
     hasUniSwapV3,
     
@@ -79,8 +80,7 @@ function Footer(props: FooterProps) {
     receivedCurrency,
     toWallet,
     swapData,
-    gasLimit,
-    gasPrice,
+    reviewOpen,
     needApproveA,
     needApproveB,
     isPending,
@@ -95,12 +95,7 @@ function Footer(props: FooterProps) {
     uniV3ActivePoolFee,
   } = parentState
 
-  const [finalizeSwap, setFinalizeSwap] = useState<boolean>(false)
-
-  const startSwapReview = async () => {
-    setFinalizeSwap(true)
-    await finalizeApiSwapData()
-  }
+  const submitting = useRef(false)
 
   const approve = async (direction) => {
     if (!approvalTarget) return reportError(new Error('Missing approval target'))
@@ -134,10 +129,11 @@ function Footer(props: FooterProps) {
   }
 
   const apiSwap = async () => {
-    if (isSourceMode) return
-    if (!swapData) throw new Error('No swap data. Can not complete swap')
-    if (swapData.to !== externalConfig.swapContract[SWAP_API[network.networkVersion].spender]) {
-      return console.log('%c0x constant proxy is not equal to swap transaction proxy', 'color:red')
+    if (submitting.current) return
+    if (isSourceMode || !swapData?.data || !isCurrentReview(swapData) ||
+        !approvalTarget || swapData.to !== approvalTarget || needApproveA) {
+      closeReview()
+      return
     }
 
     const baseCurrency = fromWallet.standard ? fromWallet.baseCurrency : fromWallet.currency
@@ -148,12 +144,11 @@ function Footer(props: FooterProps) {
     )
     setPending(true)
 
+    submitting.current = true
     try {
-      if (gasLimit) swapData.gas = gasLimit
-      if (gasPrice) swapData.gasPrice = utils.amount.formatWithDecimals(gasPrice, GWEI_DECIMALS)
-
+      const { from, to, data, gas, gasPrice, value } = swapData
       const txHash = await actions[baseCurrency.toLowerCase()].sendReadyTransaction({
-        data: swapData,
+        data: { from, to, data, gas, gasPrice, value, chainId: network.networkVersion },
       })
 
       if (txHash) {
@@ -165,10 +160,11 @@ function Footer(props: FooterProps) {
       resetSpendedAmount()
     } catch (error) {
       reportError(error)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      closeReview()
     }
-
-    setPending(false)
-    setFinalizeSwap(false)
   }
 
   const handleWrap = async () => {
@@ -349,12 +345,12 @@ function Footer(props: FooterProps) {
 
   return (
     <div styleName="footer">
-      {finalizeSwap && (
+      {reviewOpen && swapData && (
         <ReviewSwapModal
           isPending={isPending}
           data={swapData}
           onSwap={apiSwap}
-          onClose={() => setFinalizeSwap(false)}
+          onClose={closeReview}
           history={history}
           swapFee={swapFee}
           fiat={fiat}
@@ -396,7 +392,7 @@ function Footer(props: FooterProps) {
           />
         </Button>
       ) : !isSourceMode ? (
-        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={startSwapReview} brand>
+        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={finalizeApiSwapData} brand>
           <FormattedMessage id="reviewSwap" defaultMessage="Review swap" />
         </Button>
       ) : sourceAction === Actions.Swap ? (

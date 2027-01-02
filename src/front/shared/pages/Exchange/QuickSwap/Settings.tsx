@@ -9,16 +9,7 @@ import { SOURCE_MODE_SLIPPAGE } from './constants'
 import InputRow from './InputRow'
 
 function Settings(props) {
-  const { isSourceMode, stateReference, onInputDataChange, resetSwapData, slippage } = props
-
-  const keyUpHandler = () => {
-    setTimeout(onInputDataChange, 300)
-  }
-
-  const keyDownHandler = (event) => {
-    inputReplaceCommaWithDot(event)
-    resetSwapData()
-  }
+  const { isSourceMode, stateReference, slippage } = props
 
   const [lowSlippage, setLowSlippage] = useState<boolean>(false)
   const [frontrunSlippageRange, setFrontrunRange] = useState<boolean>(false)
@@ -36,7 +27,6 @@ function Settings(props) {
     <section styleName="settings">
       <InputRow
         margin
-        onKeyUp={keyUpHandler}
         onKeyDown={inputReplaceCommaWithDot}
         valueLink={stateReference.slippage}
         labelMessage={
@@ -73,8 +63,7 @@ function Settings(props) {
         margin
         disabled={isSourceMode}
         placeholder="auto"
-        onKeyUp={keyUpHandler}
-        onKeyDown={keyDownHandler}
+        onKeyDown={inputReplaceCommaWithDot}
         valueLink={stateReference.gasPrice}
         labelMessage={
           <>
@@ -94,8 +83,7 @@ function Settings(props) {
       <InputRow
         disabled={isSourceMode}
         placeholder="auto"
-        onKeyUp={keyUpHandler}
-        onKeyDown={keyDownHandler}
+        onKeyDown={inputReplaceCommaWithDot}
         valueLink={stateReference.gasLimit}
         labelMessage={<FormattedMessage id="gasLimit" defaultMessage="Gas limit" />}
         labelTooltip={

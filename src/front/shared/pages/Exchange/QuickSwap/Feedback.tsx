@@ -12,6 +12,7 @@ function Feedback(props) {
     blockReason,
     baseChainWallet,
     spendedAmount,
+    swapFee,
     insufficientBalanceA,
     insufficientBalanceB,
     wrongNetwork,
@@ -50,7 +51,8 @@ function Feedback(props) {
         <p styleName="neutralNotice">
           <FormattedMessage id="enterYouSend" defaultMessage='Enter "You send" amount' />
         </p>
-      ) : new BigNumber(baseChainWallet?.balance).isEqualTo(0) ? (
+      ) : new BigNumber(baseChainWallet?.balance).isEqualTo(0) ||
+        (!isSourceMode && new BigNumber(baseChainWallet?.balance).lt(swapFee || 0)) ? (
         <p styleName="warningNotice">
           <FormattedMessage
             id="doNotHaveNativeCurrencyBalance"

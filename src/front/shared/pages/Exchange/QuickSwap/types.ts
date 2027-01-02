@@ -20,13 +20,15 @@ export type TokenData = {
 }
 
 export type SwapData = {
-  allowanceTarget: string
+  allowanceTarget?: string
+  from?: string
+  value?: string
   buyAmount: string
-  data: string
+  data?: string
   gasPrice: string
   gas: string
   sellAmount: string
-  to: `0x${number}`
+  to?: string
 }
 
 export type SwapInfo = {
@@ -100,7 +102,7 @@ export type ComponentState = SwapInfo & {
   gasPrice: string
   gasLimit: string
   blockReason: BlockReasons | undefined
-  liquidityErrorMessage: string
+  reviewOpen: boolean
   zeroxApiKey: string
   
   useUniSwapV3: boolean
