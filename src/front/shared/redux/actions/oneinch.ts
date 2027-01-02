@@ -1,4 +1,3 @@
-import { BigNumber } from 'bignumber.js'
 import moment from 'moment'
 import {
   LimitOrderBuilder,
@@ -10,6 +9,8 @@ import {
 } from '@1inch/limit-order-protocol'
 import utils from 'common/utils'
 import { sameAddress } from 'common/domain/walletSelection'
+import { needsApproval } from 'common/domain/tokenAllowance'
+import { limitFill } from 'common/domain/limitFill'
 import { isSuccessfulReceipt } from 'common/domain/transactionReceipt'
 import erc20Like from 'helpers/erc20Like'
 import { apiLooper, externalConfig, metamask, feedback, quickswap } from 'helpers'
@@ -159,61 +160,6 @@ const sendLimitOrder = async (params) => {
   })
 }
 
-const fillLimitOrder = async (params) => {
-  const { order, name, baseCurrency, standard, takerDecimals, amountToBeFilled } = params
-  const { user } = getState()
-
-  const owner = metamask.isConnected() ? metamask.getAddress() : user[`${baseCurrency}Data`].address
-  const protocolContract = externalConfig.limitOrder[baseCurrency]
-
-  const allowance = await erc20Like[standard].checkAllowance({
-    spender: protocolContract,
-    contract: order.data.takerAsset,
-    decimals: takerDecimals,
-    owner,
-  })
-
-  if (new BigNumber(allowance).isLessThan(amountToBeFilled)) {
-    await actions[standard].approve({
-      name,
-      to: protocolContract,
-      amount: amountToBeFilled,
-    })
-  }
-
-  const connector = getWeb3Connector(baseCurrency, owner)
-  const limitOrderProtocolFacade = new LimitOrderProtocolFacade(protocolContract, connector)
-  const weiTakerAmount = utils.amount.formatWithDecimals(amountToBeFilled, takerDecimals)
-
-  // fillLimitOrder(order, signature, makerAmount, takerAmount, thresholdAmount)
-  // * one of the amounts has to be 0
-  const callData = limitOrderProtocolFacade.fillLimitOrder(
-    order.data,
-    order.signature,
-    '0',
-    weiTakerAmount,
-    weiTakerAmount
-  )
-  // custom value. Maybe we can find exact gas limit
-  const gasLimit = 150_000
-
-  try {
-    const receipt = await actions[baseCurrency].send({
-      to: protocolContract,
-      data: callData,
-      amount: 0,
-      gasLimit,
-      waitReceipt: true,
-    })
-
-    return receipt
-  } catch (error) {
-    reportError('fill a limit order', error)
-
-    return false
-  }
-}
-
 const getOrderAccount = (baseCurrency: string, chainId: number | string) => {
   const protocol = externalConfig.limitOrder?.[baseCurrency]
   const network = externalConfig.evmNetworks[baseCurrency.toUpperCase()]
@@ -223,6 +169,64 @@ const getOrderAccount = (baseCurrency: string, chainId: number | string) => {
 
   const owner = connected ? metamask.getAddress() : getState().user[baseCurrency + 'Data']?.address
   if (owner) return { owner, protocol, connected }
+}
+
+const fillLimitOrder = async (params) => {
+  const { order, chainId, name, from, baseCurrency, standard, takerDecimals, amountToBeFilled } = params
+
+  try {
+    const account = getOrderAccount(baseCurrency, chainId)
+    if (!account || !sameAddress(from, account.owner) || !order?.data ||
+        typeof order.signature !== 'string' || !order.signature.trim()) return false
+
+    const { owner, protocol, connected } = account
+    const { signature } = order
+    const data = { ...order.data }
+    const contract = data.takerAsset
+    const currentQuote = () => {
+      const current = getOrderAccount(baseCurrency, chainId)
+      if (!current || current.connected !== connected || !sameAddress(owner, current.owner) ||
+          !sameAddress(protocol, current.protocol) || order.signature !== signature ||
+          !sameAddress(contract, order.data.takerAsset)) return
+      const wallet = actions.core.getWallet({ address: owner, currency: name, connected })
+      if (!wallet || wallet.tokenKey !== name || wallet.standard !== standard ||
+          wallet.baseCurrency?.toLowerCase() !== baseCurrency || wallet.decimals !== takerDecimals ||
+          !!wallet.isMetamask !== connected || !sameAddress(wallet.address, owner) ||
+          !sameAddress(wallet.contractAddress, contract)) return
+      return limitFill(order, takerDecimals, wallet.balance)?.quote(amountToBeFilled)
+    }
+
+    const quote = currentQuote()
+    if (!quote) return false
+    const unchanged = () => {
+      const next = currentQuote()
+      return next?.takerUnits === quote.takerUnits && next.makerUnits === quote.makerUnits
+    }
+    const allowance = await erc20Like[standard].readAllowance({
+      spender: protocol, contract, decimals: takerDecimals, owner,
+    })
+    if (!unchanged()) return false
+
+    if (needsApproval(allowance, quote.amount)) {
+      const hash = await actions[standard].approve({ from: owner, name, to: protocol, amount: quote.amount })
+      if (typeof hash !== 'string' || !hash.trim() || !unchanged()) return false
+    }
+
+    const connector = new Web3ProviderConnector(actions[baseCurrency].getCurrentWeb3())
+    const facade = new LimitOrderProtocolFacade(protocol, connector)
+    const receipt = await actions[baseCurrency].send({
+      from: owner,
+      to: protocol,
+      data: facade.fillLimitOrder(data, signature, '0', quote.takerUnits, quote.makerUnits),
+      amount: 0,
+      gasLimit: 150_000,
+      waitReceipt: true,
+    })
+    return isSuccessfulReceipt(receipt) ? receipt : false
+  } catch (error) {
+    reportError('fill a limit order', error)
+    return false
+  }
 }
 
 const cancelLimitOrder = async ({ chainId, baseCurrency, order }) => {
