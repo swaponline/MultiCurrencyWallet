@@ -1,21 +1,7 @@
 import btc from './btc'
 import ghost from './ghost'
 import next from './next'
-import eth from './eth'
-import bnb from './bnb'
-import matic from './matic'
-import arbeth from './arbeth'
-import aureth from './aureth'
-import phi_v1 from './phi'
-import phi from './phi_v2'
-import fkw from './fkw'
-import phpx from './phpx'
-import xdai from './xdai'
-import ftm from './ftm'
-import avax from './avax'
-import movr from './movr'
-import one from './one'
-import ame from './ame'
+import ethLikeHelper from './ethLikeHelper'
 import ethToken from './ethToken'
 import * as user from './user'
 import web3 from './web3'
@@ -59,6 +45,28 @@ import swaps from './swaps'
 import stats from './stats.swaponline'
 
 import { getPairFees } from './getPairFees'
+
+// Resolve the helper when called so imports through this module stay lazy.
+const feesFor = (network: keyof typeof ethLikeHelper) => ({
+  estimateFeeValue: async (params: { method: string }) => ethLikeHelper[network].estimateFeeValue(params),
+  estimateGasPrice: async () => ethLikeHelper[network].estimateGasPrice(),
+})
+
+const eth = feesFor('eth')
+const bnb = feesFor('bnb')
+const matic = feesFor('matic')
+const arbeth = feesFor('arbeth')
+const aureth = feesFor('aureth')
+const phi_v1 = feesFor('phi_v1')
+const phi = feesFor('phi')
+const fkw = feesFor('fkw')
+const phpx = feesFor('phpx')
+const xdai = feesFor('xdai')
+const ftm = feesFor('ftm')
+const avax = feesFor('avax')
+const movr = feesFor('movr')
+const one = feesFor('one')
+const ame = feesFor('ame')
 
 export default {
   btc,

@@ -11,11 +11,6 @@ const layers = {
   bot: ['common', 'core', 'bot'],
 }
 
-// Existing browser adapters. Remove each entry when its consumers move to front.
-const legacy = {
-  'common/helpers/ethLikeHelper.ts': ['app-config', 'helpers'],
-}
-
 function destination(file, name) {
   const posix = path.posix
   if (name.startsWith('.')) return posix.join(posix.dirname(file), name)
@@ -39,7 +34,7 @@ function violations(file, source) {
     const to = target.split('/')[0]
     if (!Object.hasOwn(layers, to)) continue
     const allowed = file.startsWith('common/domain/') ? target.startsWith('common/domain/') : layers[layer].includes(to)
-    if (!allowed && !legacy[file]?.includes(name)) {
+    if (!allowed) {
       const line = source.slice(0, pos).split('\n').length
       errors.push('src/' + file + ':' + line + ' imports ' + name + ' (' + layer + ' -> ' + to + ')')
     }
