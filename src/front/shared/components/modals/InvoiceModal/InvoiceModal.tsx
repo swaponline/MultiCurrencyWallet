@@ -14,7 +14,7 @@ import { FormattedMessage, injectIntl, defineMessages } from 'react-intl'
 import CurrencySelect from 'components/ui/CurrencySelect/CurrencySelect'
 import { isMobile } from 'react-device-detect'
 import QrReader from 'components/QrReader'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import typeforce from 'swap.app/util/typeforce'
 import { inputReplaceCommaWithDot } from 'helpers/domUtils'
 import getCurrencyKey from 'helpers/getCurrencyKey'
@@ -88,7 +88,7 @@ class InvoiceModal extends React.Component<InvoiceModalProps, InvoiceModalState>
       payerAddress = false,
     } = props
 
-    const isToken = erc20Like.isToken({ name: currency })
+    const isToken = isConfiguredToken({ name: currency })
     const walletData = actions.core.getWallet({ currency })
     const currentDecimals = walletData.decimals
     const { infoAboutCurrency } = walletData

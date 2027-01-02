@@ -1,3 +1,30 @@
+## Where to put wallet code
+
+Start with the inputs a calculation needs. For example, the EVM fee policy
+needs a price floor and a function that reads the current gas price. The
+browser supplies that function. A unit test can supply a fixed value or a
+rejected promise without opening an RPC connection.
+
+| Directory | Local dependencies | Responsibility |
+| --- | --- | --- |
+| `src/common/domain` | Other domain files | Rules and value types. The only external dependency is `bignumber.js`. |
+| `src/common` outside the domain | Common and domain | Shared coin metadata, protocol helpers and API clients |
+| `src/core` | Core and common | Swap execution and order processing |
+| `src/front` | Front, core and common | Web3 instances, token configuration, browser storage and React |
+| `src/bot` | Bot, core and common | Market maker configuration and order handling |
+
+Run `npm run check:pr` from the repository root with dependencies installed.
+It checks static imports, type-checks the domain without browser or Node
+globals, then runs the Jest suites under `tests/unit`. A boundary violation
+names the importing file and line. Move the calculation into the shared
+layer and supply application data at the call site.
+
+For a new rule, add a unit test with representative inputs, the expected
+units, and an unavailable or invalid input if the caller can supply one.
+Use `npm run check:domain` for a quick type check. The PR workflow also
+builds mainnet, the mainnet widget and the testnet test bundle. Network
+tests and device checks run separately.
+
 ## Developer Program
 
 To let and motivate anyone JS, React, Typescript developers and QA to contribute in our codebase we pay in SWAP tokens for commits and issues. If you are willing to receive experience in your area see below

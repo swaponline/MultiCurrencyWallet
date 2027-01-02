@@ -1,13 +1,13 @@
 import config from 'app-config'
 import Web3 from 'web3'
-import { BigNumber } from 'bignumber.js'
+import { estimateGasPrice, feeInNativeUnits } from 'common/domain/evmFees'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import { feedback } from 'helpers'
 
 class ethLikeHelper {
   readonly currency: string
   readonly currencyKey: string
-  readonly defaultParams: IUniversalObj
+  readonly defaultParams: { limit: Record<string, number>, price: { fast: number }, price_fixed?: number }
   readonly web3: IUniversalObj
 
   constructor(params) {
@@ -37,31 +37,11 @@ class ethLikeHelper {
     const { method } = params
     const gasPrice = await this.estimateGasPrice()
     const defaultGasLimit = this.defaultParams.limit[method]
-    const theSmallestPart = 1e-18
-
-    return new BigNumber(defaultGasLimit)
-      .multipliedBy(gasPrice)
-      .multipliedBy(theSmallestPart)
-      .toNumber()
+    return feeInNativeUnits(defaultGasLimit, gasPrice)
   }
 
-  estimateGasPrice = async (): Promise<number> => {
-    if (this.defaultParams.price_fixed) return this.defaultParams.price_fixed
-
-    let response
-
-    try {
-      response = await this.web3.eth.getGasPrice()
-    } catch (err) {
-      return this.defaultParams.price.fast
-    }
-
-    const weiGasPrice = new BigNumber(response)
-
-    return weiGasPrice.isGreaterThan(this.defaultParams.price.fast)
-      ? weiGasPrice.toNumber()
-      : this.defaultParams.price.fast
-  }
+  estimateGasPrice = (): Promise<number> =>
+    estimateGasPrice(this.defaultParams, () => this.web3.eth.getGasPrice())
 
   getContract = (params) => {
     const { address, abi } = params

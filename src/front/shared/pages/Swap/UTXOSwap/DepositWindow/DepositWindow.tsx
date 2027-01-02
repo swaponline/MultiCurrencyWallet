@@ -4,7 +4,7 @@ import config from 'app-config'
 import { COIN_DATA, COIN_MODEL } from 'swap.app/constants/COINS'
 import actions from 'redux/actions'
 import helpers from 'helpers'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import CSSModules from 'react-css-modules'
 import styles from '../../Swap.scss'
 import { BigNumber } from 'bignumber.js'
@@ -54,7 +54,7 @@ export default class DepositWindow extends Component<any, ComponentState> {
 
     this.currency = swap.sellCurrency.toLowerCase()
 
-    const isSellCurrencyToken = erc20Like.isToken({ name: swap.sellCurrency })
+    const isSellCurrencyToken = isConfiguredToken({ name: swap.sellCurrency })
     const isSellCurrencyEvmCoin = COIN_DATA[swap.sellCurrency].model === COIN_MODEL.AB
 
     this.state = {

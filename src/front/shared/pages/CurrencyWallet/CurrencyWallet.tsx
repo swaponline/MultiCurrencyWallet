@@ -3,7 +3,7 @@ import React, { Component, Fragment } from 'react'
 import { connect } from 'redaction'
 import actions from 'redux/actions'
 import { withRouter } from 'react-router-dom'
-import erc20Like from 'common/erc20Like'
+import isConfiguredToken from 'helpers/isConfiguredToken'
 import { links, constants } from 'helpers'
 
 import CSSModules from 'react-css-modules'
@@ -114,7 +114,7 @@ console.log('>>> standard, tokenKey', standard, tokenKey)
         infoAboutCurrency,
         filterValue: walletAddress || address || '',
         ticker,
-        token: erc20Like.isToken({ name: ticker }),
+        token: isConfiguredToken({ name: ticker }),
       }
     }
   }
@@ -271,7 +271,7 @@ console.log('>>> standard, tokenKey', standard, tokenKey)
         const hasCachedData = lsDataCache.get(`TxHistory_${getCurrencyKey(currency, true).toLowerCase()}_${address}`)
 
         if (!this.mounted) return
-        const token = erc20Like.isToken({ name: ticker })
+        const token = isConfiguredToken({ name: ticker })
 
         this.setState(
           {

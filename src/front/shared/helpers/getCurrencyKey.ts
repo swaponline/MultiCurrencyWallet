@@ -1,19 +1,6 @@
-import erc20Like from 'common/erc20Like'
+import { getCurrencyKey } from 'common/coins/getCurrencyKey'
+import isConfiguredToken from './isConfiguredToken'
 
-export default (currency, returnToken) => {
-  let key = currency.toLowerCase()
+const isToken = (name: string) => isConfiguredToken({ name })
 
-  switch (key) {
-    case 'currency':
-    case 'btc (sms-protected)':
-    case 'btc (pin-protected)':
-    case 'btc (multisig)':
-      key = 'btc'
-  }
-
-  if (erc20Like.isToken({ name: key })) {
-    key = returnToken ? key : 'token'
-  }
-
-  return key
-}
+export default (currency: string, returnToken = false) => getCurrencyKey(currency, returnToken, isToken)
