@@ -1,4 +1,4 @@
-import { walletView } from 'common/domain/walletSelection'
+import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
 import * as bitcoin from 'bitcoinjs-lib'
@@ -109,8 +109,9 @@ const login = (
     isBTC: true,
   }
 
-  window.getBtcAddress = () => data.address
-  window.getBtcData = () => walletView(data)
+  const { address, publicKey, isBTC } = data
+  window.getBtcAddress = () => address
+  window.getBtcData = walletReader({ address, publicKey, isBTC })
 
   reducers.user.setAuthData({ name: 'btcData', data })
 

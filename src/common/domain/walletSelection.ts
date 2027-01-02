@@ -6,14 +6,52 @@ export function sameAddress(a?: string, b?: string) {
 
 // Browser consumers only need wallet identity, balances and display metadata.
 // Opt new fields in explicitly so store credentials and signing functions stay private.
-const walletFields = new Set([
+const walletFields = [
   'address', 'addressOfMyOwnWallet', 'currency', 'fullName', 'fullTitle', 'name',
-  'balance', 'unconfirmedBalance', 'isBalanceFetched', 'balanceError', 'infoAboutCurrency',
+  'balance', 'unconfirmedBalance', 'isBalanceFetched', 'balanceError',
   'isMetamask', 'isConnected', 'unknownNetwork', 'isToken', 'isERC20', 'standard', 'tokenKey',
-  'baseCurrency', 'blockchain', 'contractAddress', 'decimals', 'publicKey', 'publicKeys',
+  'baseCurrency', 'blockchain', 'contractAddress', 'decimals',
   'index', 'active', 'isBTC', 'isRegistered', 'isSmsProtected', 'isPinProtected', 'isUserProtected',
-])
+]
+const quoteFields = ['price', 'price_btc', 'price_fiat', 'last_updated']
+
+function displayValues(input: object, fields: string[]) {
+  const values: Record<string, unknown> = {}
+  for (const field of fields) {
+    // Enumerating the input would also read unrelated getters, including credentials.
+    const value: unknown = Object.getOwnPropertyDescriptor(input, field)?.value
+    if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      values[field] = value
+    }
+  }
+  return values
+}
+
+function copyPublicKey(key: unknown) {
+  if (typeof key === 'string') return key
+  // Buffer.slice() is a view. Typed array map keeps the byte type and copies the data.
+  if (ArrayBuffer.isView(key) && 'BYTES_PER_ELEMENT' in key && key.BYTES_PER_ELEMENT === 1) {
+    return (key as Uint8Array).map(byte => byte)
+  }
+}
 
 export function walletView(wallet: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(wallet).filter(([field]) => walletFields.has(field)))
+  const view = displayValues(wallet, walletFields)
+  const quote = wallet.infoAboutCurrency
+  if (quote === null) view.infoAboutCurrency = null
+  if (quote && typeof quote === 'object') view.infoAboutCurrency = displayValues(quote, quoteFields)
+  const key = copyPublicKey(wallet.publicKey)
+  if (key !== undefined) view.publicKey = key
+  if (Array.isArray(wallet.publicKeys)) {
+    const keys = wallet.publicKeys.map(copyPublicKey)
+    if (!keys.includes(undefined)) view.publicKeys = keys
+  }
+  return view
+}
+
+// Login getters outlive the login operation. Capture only public data and copy mutable
+// fields again for each caller, so they cannot affect later reads or signing state.
+export function walletReader(wallet: Record<string, unknown>) {
+  const snapshot = walletView(wallet)
+  return () => walletView(snapshot)
 }
