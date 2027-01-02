@@ -340,10 +340,8 @@ class AddressSelect extends Component<AddressSelectProps, AddressSelectState> {
 
     const ticker = this.getTicker()
 
-    let { balance: internalBalance } = actions.core.getWallet({
-      currency,
-      addressType: AddressType.Internal,
-    })
+    const internal = actions.core.getWallet({ currency, addressType: AddressType.Internal })
+    let internalBalance = internal && internal.balance
 
     if (
       (selectedType === AddressType.Internal

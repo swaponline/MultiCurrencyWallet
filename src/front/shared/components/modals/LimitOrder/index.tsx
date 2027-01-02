@@ -36,8 +36,13 @@ function selectPair(allCurrencies: ComponentProps['allCurrencies'], maker?: stri
   const takerList = currencies.filter(item =>
     item.blockchain === makerAsset.blockchain && item.value !== makerAsset.value)
   const takerAsset = takerList.find(item => item.value === taker) || takerList[0] || noCurrency
-  const wallet = (currency: string): LimitAsset | undefined =>
-    currency ? actions.core.getWallet({ currency }) || undefined : undefined
+  const wallet = (currency: string): LimitAsset | undefined => {
+    const asset = currency && actions.core.getWallet({ currency })
+    if (!asset || !asset.address || !asset.contractAddress || !asset.tokenKey || !asset.baseCurrency ||
+        !asset.standard || asset.decimals === undefined || asset.balance === undefined) return
+    const { tokenKey, standard, baseCurrency, contractAddress, address, decimals, balance } = asset
+    return { tokenKey, standard, baseCurrency, contractAddress, address, decimals, balance }
+  }
   const makerWallet = wallet(makerAsset.value)
   const takerWallet = wallet(takerAsset.value)
 

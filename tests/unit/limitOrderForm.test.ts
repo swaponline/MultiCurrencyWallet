@@ -151,3 +151,23 @@ test('a rejected order can be retried without manufacturing a new allowance', as
   await act(async () => { await form().createOrder() })
   expect(create).toHaveBeenCalledTimes(2)
 })
+
+test.each(['a', 'b'])('a missing or incomplete %s token disables the order and approval actions', async missing => {
+  await advance()
+  const previous = form().createOrder
+  const lookup = actions.core.getWallet as jest.Mock
+  const getWallet = lookup.getMockImplementation()!
+  for (const wallet of [false, { address: owner }]) {
+    lookup.mockImplementation(query => query.currency === missing ? wallet : getWallet(query))
+    act(() => {
+      root.render(createElement(LimitOrder, { name: 'order', allCurrencies: currencies, tokensWallets: {} }))
+    })
+    await advance()
+    expect(form().enoughSwapCurrencies).toBe(false)
+    expect(form().blockCreation).toBe(true)
+    expect(form().blockApprove).toBe(true)
+    await act(async () => { await previous() })
+  }
+  expect(approve).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+})
