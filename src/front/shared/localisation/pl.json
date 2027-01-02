@@ -3984,6 +3984,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "Wycena niedostępna",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "Nie udało się pobrać opłat lub sald. Odśwież dane.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "Odśwież opłaty i salda",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "Wymiana jest tymczasowo niedostępna dla niektórych adresów zewnętrznych.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "Miner fee",
     "files": [

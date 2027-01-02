@@ -4107,6 +4107,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "Расчёт недоступен",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "Не удалось загрузить комиссии или балансы. Обновите данные.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "Обновить комиссии и балансы",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "Обмен временно недоступен для некоторых внешних адресов.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "Комиссия майнера",
     "files": [

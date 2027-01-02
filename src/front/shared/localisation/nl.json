@@ -3994,6 +3994,34 @@
     ]
   },
   {
+    "id": "ExchangeQuoteUnavailable",
+    "message": "Koers niet beschikbaar",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeQuoteRetry",
+    "message": "Kan kosten of saldi niet laden. Vernieuw de gegevens.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeRefreshFees",
+    "message": "Kosten en saldi vernieuwen",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
+    "id": "ExchangeExternalAddressUnsupported",
+    "message": "Ruilen is tijdelijk niet beschikbaar voor sommige externe adressen.",
+    "files": [
+      "src/front/shared/pages/Exchange/AtomicSwapForm.tsx"
+    ]
+  },
+  {
     "id": "Exchange_MinerFees",
     "message": "Mijnvergoeding",
     "files": [
