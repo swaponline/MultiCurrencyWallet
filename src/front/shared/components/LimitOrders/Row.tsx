@@ -3,7 +3,6 @@ import { FormattedMessage } from 'react-intl'
 import BigNumber from 'bignumber.js'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
-import utils from 'common/utils'
 import { constants, transactions } from 'helpers'
 import actions from 'redux/actions'
 import Coins from 'components/Coins/Coins'
@@ -72,6 +71,8 @@ function Row(props) {
     setPending(true)
 
     const receipt = await actions.oneinch.fillLimitOrder({
+      chainId,
+      from: takerWallet.address,
       name: takerWallet.tokenKey,
       standard: takerWallet.standard,
       order,
@@ -110,18 +111,9 @@ function Row(props) {
     })
   }
 
-  // formatting via BigNumber remove not important decimals
-  const makerAmount = new BigNumber(
-    utils.amount.formatWithoutDecimals(makerUnitAmount, makerWallet.decimals)
-  ).toString()
-
-  const takerAmount = new BigNumber(
-    utils.amount.formatWithoutDecimals(takerUnitAmount, takerWallet.decimals)
-  ).toString()
-
-  const remainingMakerAmount = new BigNumber(
-    utils.amount.formatWithoutDecimals(remainingMakerUnitAmount, makerWallet.decimals)
-  ).toString()
+  const makerAmount = new BigNumber(makerUnitAmount).shiftedBy(-makerWallet.decimals).toFixed()
+  const takerAmount = new BigNumber(takerUnitAmount).shiftedBy(-takerWallet.decimals).toFixed()
+  const remainingMakerAmount = new BigNumber(remainingMakerUnitAmount).shiftedBy(-makerWallet.decimals).toFixed()
 
   const mobileRangeWidth = 650 // px
   const mobileResolution = dimensions.width < mobileRangeWidth
@@ -138,8 +130,7 @@ function Row(props) {
               takerWallet={takerWallet}
               fillOrder={fillOrder}
               setModalIsOpened={setModalIsOpened}
-              orderMakerAmount={makerAmount}
-              orderTakerAmount={takerAmount}
+              order={order}
               remainingMakerAmount={remainingMakerAmount}
             />
           )}

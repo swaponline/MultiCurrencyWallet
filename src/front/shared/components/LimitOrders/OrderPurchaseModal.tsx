@@ -1,6 +1,7 @@
 import React from 'react'
 import { FormattedMessage } from 'react-intl'
 import BigNumber from 'bignumber.js'
+import { limitFill, FillAmounts } from 'common/domain/limitFill'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
 import { inputReplaceCommaWithDot } from 'helpers/domUtils'
@@ -12,15 +13,14 @@ import Button from 'components/controls/Button/Button'
 type ComponentProps = {
   takerWallet: IUniversalObj
   makerWallet: IUniversalObj
-  orderMakerAmount: string
-  orderTakerAmount: string
+  order: FillAmounts
   remainingMakerAmount: string
-  fillOrder: (amount: number) => void
+  fillOrder: (amount: string) => void
   setModalIsOpened: (arg: boolean) => void
 }
 
 type ComponentState = {
-  amount: number
+  amount: string
 }
 
 class OrderPurchaseModal extends React.Component<ComponentProps, ComponentState> {
@@ -28,37 +28,24 @@ class OrderPurchaseModal extends React.Component<ComponentProps, ComponentState>
     super(props)
 
     this.state = {
-      amount: 0,
+      amount: '',
     }
   }
 
-  onConfirm = () => {
-    const { fillOrder } = this.props
-    const { amount } = this.state
+  private fill = () => {
+    const { order, takerWallet } = this.props
+    return limitFill(order, takerWallet.decimals, takerWallet.balance)
+  }
 
-    fillOrder(amount)
+  onConfirm = () => {
+    const quote = this.fill()?.quote(this.state.amount)
+    if (quote) this.props.fillOrder(quote.amount)
   }
 
   onCancel = () => {
     const { setModalIsOpened } = this.props
 
     setModalIsOpened(false)
-  }
-
-  returnRemainingTakerAmount = () => {
-    const { orderTakerAmount, orderMakerAmount, remainingMakerAmount } = this.props
-
-    const makersAmountSpent = new BigNumber(orderMakerAmount).minus(remainingMakerAmount)
-    const makersAmountInOnePercent = new BigNumber(orderMakerAmount).dividedBy(100)
-
-    // how much interest has already been spent for makers amount
-    const makersPercentAmountSpent = makersAmountSpent.dividedBy(makersAmountInOnePercent)
-
-    const takersAmountSpent = new BigNumber(orderTakerAmount)
-      .dividedBy(100)
-      .multipliedBy(makersPercentAmountSpent)
-
-    return new BigNumber(orderTakerAmount).minus(takersAmountSpent)
   }
 
   renderAmountParameter = (params) => {
@@ -70,27 +57,17 @@ class OrderPurchaseModal extends React.Component<ComponentProps, ComponentState>
         {': '}
         <br />
         <span styleName="monostyle">
-          {new BigNumber(amount).dp(8).toString()} {currency}
+          {amount === undefined ? '-' : new BigNumber(amount).toFixed()} {currency}
         </span>
       </span>
     )
   }
 
   render() {
-    const { takerWallet, orderTakerAmount, makerWallet, remainingMakerAmount } = this.props
-    const { amount } = this.state
+    const { takerWallet, makerWallet, remainingMakerAmount } = this.props
     const linked = Link.all(this, 'amount')
-
-    const confirmIsDisabled =
-      new BigNumber(takerWallet.balance).isLessThan(amount) ||
-      new BigNumber(amount).isGreaterThan(orderTakerAmount) ||
-      new BigNumber(amount).isEqualTo(0) ||
-      new BigNumber(amount).isNaN()
-
-    const remainingTakerAmount = this.returnRemainingTakerAmount()
-    const amountCanBeSpend = new BigNumber(takerWallet.balance).isLessThan(remainingTakerAmount)
-      ? takerWallet.balance
-      : remainingTakerAmount
+    const fill = this.fill()
+    const confirmIsDisabled = !fill?.quote(this.state.amount)
 
     return (
       <Modal
@@ -134,13 +111,13 @@ class OrderPurchaseModal extends React.Component<ComponentProps, ComponentState>
                   defaultMessage="Remaining taker amount"
                 />
               ),
-              amount: remainingTakerAmount,
+              amount: fill?.remaining,
               currency: takerWallet.currency,
             })}
 
             {this.renderAmountParameter({
               message: <FormattedMessage id="youCanSpend" defaultMessage="You can spend" />,
-              amount: amountCanBeSpend,
+              amount: fill?.available,
               currency: takerWallet.currency,
             })}
           </p>
