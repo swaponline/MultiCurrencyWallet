@@ -1,7 +1,6 @@
 import React, { PureComponent, Fragment } from 'react'
 import Link from 'local_modules/sw-valuelink'
 
-import ThemeTooltip from 'components/ui/Tooltip/ThemeTooltip'
 import CSSModules from 'react-css-modules'
 import styles from './index.scss'
 import Swap from 'swap.swap'
@@ -12,9 +11,7 @@ import { Redirect } from 'react-router-dom'
 import { getState } from 'redux/core'
 import reducers from 'redux/core/reducers'
 
-import SelectGroup from 'components/SelectGroup'
 import { Button } from 'components/controls'
-import InlineLoader from 'components/loaders/InlineLoader/InlineLoader'
 import { FormattedMessage, injectIntl } from 'react-intl'
 import { localisedUrl } from 'helpers/locale'
 import config from 'helpers/externalConfig'
@@ -32,18 +29,15 @@ import helpers, {
 import { getAccount, watchAccount } from '@wagmi/core'
 import { wagmiConfig } from 'lib/appkit'
 
-import Switching from 'components/controls/Switching/Switching'
-import AddressSelect from './AddressSelect/AddressSelect'
 import { AddressType, AddressRole } from 'domain/address'
+import type { SwapAddress } from 'domain/swapEligibility'
 import { SwapMode } from 'domain/swap'
 import { selectOffer, type Offer } from 'common/domain/offers'
-import NetworkStatus from 'components/NetworkStatus/NetworkStatus'
 import Orders from './Orders/Orders'
+import AtomicSwapForm, { type AtomicFormValues, type CurrencyOption } from './AtomicSwapForm'
 import isConfiguredToken from 'helpers/isConfiguredToken'
 import erc20Like from 'helpers/erc20Like'
 import turboSwap from 'common/helpers/turboSwap'
-import Toggle from 'components/controls/Toggle/Toggle'
-import TurboIcon from 'shared/components/ui/TurboIcon/TurboIcon'
 import Promo from './Promo/Promo'
 import Quote from './Quote'
 import HowItWorks from './HowItWorks/HowItWorks'
@@ -53,15 +47,6 @@ import { COIN_DATA, COIN_MODEL, COIN_TYPE } from 'swap.app/constants/COINS'
 import getCoinInfo from 'common/coins/getCoinInfo'
 
 
-type CurrencyObj = {
-  addAssets?: boolean
-  fullTitle: string
-  icon: string
-  name: string
-  title: string
-  value: string
-}
-
 type ExchangeProps = {
   isOnlyForm: boolean
   activeFiat: string
@@ -70,63 +55,25 @@ type ExchangeProps = {
   location: IUniversalObj
   history: IUniversalObj
   tokensData: IUniversalObj[]
-  currencies: { [key: string]: string }[]
-  allCurrencies: CurrencyObj[]
-  addSelectedItems: CurrencyObj[]
+  currencies: CurrencyOption[]
+  allCurrencies: CurrencyOption[]
+  addSelectedItems: CurrencyOption[]
   hiddenCoinsList: string[]
   decline: string[]
 }
 
-type Address = {
-  currency: string
-  type: AddressType
-  value: string
-}
-
-type ExchangeState = {
-  haveAmount: number
-  getAmount: number
-  goodRate: number | BigNumber
-  maxAmount: number
+type ExchangeState = AtomicFormValues & {
   haveFiat: number
-  exHaveRate?: number
-  exGetRate?: number
-  maxBuyAmount: number | BigNumber
-  
   getFiat: string
-  haveCurrency: string
-  haveType: string
-  getCurrency: string
-  getType: string
   peer: string
   wayToDeclinedOrder: string
-
   ordersIsOpen: boolean
-  hasTokenAllowance: boolean
-  extendedControls: boolean
-  isLowAmount: boolean
-  isNonOffers: boolean
-  isWaitForPeerAnswer: boolean
-  isDeclinedOffer: boolean
-  haveBalance: boolean
-  isTurbo: boolean
-  isPending: boolean
-  isTokenSell: boolean
-  isPendingTokenApprove: boolean
-  isNoAnyOrders?: boolean
-  isFullLoadingComplete?: boolean
-
   orderId?: string
   redirectToSwap: null | SwapMode
-
-  balances: any
-  pairFees: any
+  balances: Record<string, number> | false
   directionOrders: IUniversalObj[]
   filteredOrders: Offer[]
-  desclineOrders: Swap[] | []
-
-  fromAddress: Address
-  toAddress: Address
+  desclineOrders: Swap[]
 }
 
 const isWidgetBuild = config && config.isWidget
@@ -167,7 +114,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
   }
 
   timer: boolean
-  promoContainer: Element
   fiatRates: { [key: string]: number }
   onRequestAnswer: (newOrder: IUniversalObj, isAccepted: boolean) => void
   private _unwatchAccount: (() => void) | null = null
@@ -262,7 +208,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       getAmount: 0,
       haveFiat: 0,
       getFiat: '',
-      isLowAmount: false,
       maxAmount: 0,
       maxBuyAmount: 0,
       peer: '',
@@ -273,7 +218,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       isNonOffers: false,
       isNoAnyOrders: false,
       isDeclinedOffer: false,
-      extendedControls: false,
       isWaitForPeerAnswer: false,
       desclineOrders: [],
       pairFees: false,
@@ -593,7 +537,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const feeBuyWallet = actions.core.getWallet({ currency: pairFees.buy.coin })
     const feeSellWallet = actions.core.getWallet({ currency: pairFees.sell.coin })
 
-    const balances = {}
+    const balances: Record<string, number> = {}
     balances[`${buyCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(buyWallet)
     balances[`${sellCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(sellWallet)
 
@@ -612,24 +556,8 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     this.setState(() => ({
       isPending: false,
       balances,
+      haveBalance: Object.values(balances).some(amount => amount > 0),
     }))
-
-    this.checkBalanceOnAllCurrency()
-  }
-
-  checkBalanceOnAllCurrency() {
-    const { balances } = this.state
-
-    if (Object.keys(balances).length) {
-      for (let currency in balances) {
-        if (balances[currency] > 0) {
-          this.setState({
-            haveBalance: true,
-          })
-          break
-        }
-      }
-    }
   }
 
   componentWillUnmount() {
@@ -774,6 +702,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       blockchain: buyBlockchain,
     } = getCoinInfo(buyCurrency)
     const { pairFees, balances } = this.state
+    if (!pairFees || !balances) return false
 
     const isUserSellToken = sellWallet.isToken
     const isUserBuyToken = buyWallet.isToken
@@ -783,9 +712,9 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     let balanceIsOk = false
 
     try {
-      const sellFee = pairFees?.sell?.fee
-      const buyFee = pairFees?.buy?.fee
-      const isUTXOSell = pairFees?.sell?.isUTXO
+      const sellFee = pairFees.sell.fee
+      const buyFee = pairFees.buy.fee
+      const isUTXOSell = pairFees.sell.isUTXO
       const sellBlockchainBalance = new BigNumber((isUserSellToken) ? balances[sellBlockchain] : 0)
       const buyBlockchainBalance = new BigNumber((isUserBuyToken) ? balances[buyBlockchain] : 0)
 
@@ -1274,9 +1203,8 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     )
   }
 
-  applyAddress = (addressRole, addressData) => {
-    // address value or missing either already validated
-    const { type, value, currency } = addressData
+  applyAddress = (addressRole: AddressRole, addressData: SwapAddress) => {
+    const { type, currency } = addressData
 
     this.setDefaultCurrencyType(currency.toUpperCase(), type)
     feedback.exchangeForm.selectedAddress(`${addressRole} ${currency.toUpperCase()} ${type}`)
@@ -1316,9 +1244,10 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const isToAddressUTXOModel = COIN_DATA[toAddressTicker] && COIN_DATA[toAddressTicker].model === COIN_MODEL.UTXO
     const isWalletCreate = localStorage.getItem(constants.localStorage.isWalletCreate)
 
-    if (isToAddressUTXOModel && isWalletCreate) {
+    const useInternal = isToAddressUTXOModel && isWalletCreate
+    const source = useInternal ? { ...toAddress, type: AddressType.Internal } : toAddress
+    if (useInternal) {
       this.setDefaultCurrencyType(toAddress.currency.toUpperCase(), AddressType.Internal)
-      toAddress.type = AddressType.Internal
     }
 
     this.resetState()
@@ -1327,26 +1256,20 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       {
         haveCurrency: getCurrency,
         getCurrency: haveCurrency,
-        haveType: toAddress.type,
+        haveType: source.type,
         getType: haveType,
         exHaveRate: exGetRate,
         exGetRate: exHaveRate,
-        pairFees: {
-          ...(pairFees
-            ? {
-                // flip pair fees and exRates
-                ...pairFees,
-                buy: pairFees.sell,
-                sell: pairFees.buy,
-                have: pairFees.get,
-                get: pairFees.have,
-                buyExRate: pairFees.sellExRate,
-                sellExRate: pairFees.buyExRate,
-              }
-            : []),
+        pairFees: pairFees && {
+          ...pairFees,
+          buy: pairFees.sell,
+          sell: pairFees.buy,
+          have: pairFees.get,
+          get: pairFees.have,
+          buyExRate: pairFees.sellExRate,
+          sellExRate: pairFees.buyExRate,
         },
-        // todo: flip values
-        fromAddress: toAddress,
+        fromAddress: source,
         toAddress: fromAddress,
       },
       () => {
@@ -1405,60 +1328,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     )
   }
 
-  checkoutLowAmount() {
-    const { haveAmount, getAmount } = this.state
-
-    return (
-      this.doesComissionPreventThisOrder() &&
-      new BigNumber(getAmount).isGreaterThan(0) &&
-      haveAmount &&
-      getAmount
-    )
-  }
-
-  extendedControlsSet = (value) => {
-    const { extendedControls } = this.state
-
-    if (typeof value !== 'boolean') {
-      return this.setState({ extendedControls: false })
-    }
-    if (extendedControls === value) {
-      return false
-    }
-    return this.setState({ extendedControls: value })
-  }
-
-  doesComissionPreventThisOrder = () => {
-    const { pairFees, haveAmount, getAmount, isPending } = this.state
-
-    if (!isPending && pairFees) {
-      // @ToDo
-      // Возможно нужно брать за расчет коммисию умноженную на два
-      // Если минимум будет размер коммисии, то по факту
-      // При выводе из скрипта покупатель получит ноль монет
-      // (При списании со скрипта берется коммисия)
-      const feeMultipler = 1
-
-      if (
-        pairFees.sell.isUTXO &&
-        new BigNumber(pairFees.sell.fee).times(feeMultipler).isGreaterThanOrEqualTo(haveAmount)
-      ) {
-        return true
-      }
-
-      if (
-        pairFees.buy.isUTXO &&
-        new BigNumber(pairFees.buy.fee).times(feeMultipler).isGreaterThanOrEqualTo(getAmount)
-      ) {
-        return true
-      }
-    } else {
-      /* No information for fee... wait - disable swap */
-      return true
-    }
-    return false
-  }
-
   goDeclimeFaq = () => {
     const faqLink = links.getFaqLink('requestDeclimed')
     if (faqLink) {
@@ -1504,665 +1373,123 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     })
   }
 
-  handleAddCorrectNetwork = () => {
-    const {
-      haveCurrency,
-      getCurrency,
-      fromAddress,
-      toAddress
-    } = this.state
+  renderCoinName = (coin: string) => coin.toUpperCase()
 
-    const sellCoin = this.renderCoinName(haveCurrency)
-    const buyCoin = this.renderCoinName(getCurrency)
+  getNetworkStatus() {
+    const { haveCurrency, getCurrency, fromAddress, toAddress } = this.state
+    const connected = metamask.isConnected()
+    const currencies = [haveCurrency.toUpperCase(), getCurrency.toUpperCase()]
+    const incompatible = connected && currencies.find((currency, index) =>
+      [fromAddress, toAddress][index].type === AddressType.Metamask &&
+      !metamask.isAvailableNetworkByCurrency(currency)
+    )
 
-    const isSellCoinNeedAddCorrectNetwork =
-      fromAddress.type === AddressType.Metamask &&
-      !metamask.isAvailableNetworkByCurrency(sellCoin)
+    if (!incompatible) return { connected, wrongNetwork: null }
 
-    const isBuyCoinNeedAddCorrectNetwork =
-      toAddress.type === AddressType.Metamask &&
-      !metamask.isAvailableNetworkByCurrency(buyCoin)
+    const nativeCurrency = (currency: string) => {
+      const { blockchain, coin } = getCoinInfo(currency)
+      return blockchain || coin
+    }
+    const canSwitch = !currencies.map(nativeCurrency).includes('ETH') &&
+      getAccount(wagmiConfig).connector?.name === 'MetaMask'
 
-    metamask.addCurrencyNetwork(isSellCoinNeedAddCorrectNetwork && sellCoin || isBuyCoinNeedAddCorrectNetwork && buyCoin)
-  }
-
-  renderCoinName = (coin) => {
-    return coin.toUpperCase()
+    return {
+      connected,
+      wrongNetwork: config.evmNetworks?.[nativeCurrency(incompatible)]?.chainName || 'Correct Network',
+      onSwitchNetwork: canSwitch ? () => metamask.addCurrencyNetwork(incompatible) : undefined,
+    }
   }
 
   render() {
+    const { currencies, activeFiat, addSelectedItems, match: { params: { linkedOrderId } } } = this.props
     const {
-      currencies,
-      activeFiat,
-      addSelectedItems,
-      match: {
-        params: { linkedOrderId },
-      },
-    } = this.props
-    const {
-      isTokenSell,
-      isPendingTokenApprove,
-      hasTokenAllowance,
-      haveCurrency,
-      haveType,
-      getCurrency,
-      getType,
-      fromAddress,
-      toAddress,
-      orderId,
-      isNonOffers,
-      maxAmount,
-      exHaveRate,
-      exGetRate,
-      maxBuyAmount,
-      getAmount,
-      goodRate,
-      haveAmount,
-      isNoAnyOrders,
-      isFullLoadingComplete,
-      redirectToSwap,
-      isWaitForPeerAnswer,
-      directionOrders,
-      desclineOrders,
-      isDeclinedOffer,
-      pairFees,
-      balances,
-      haveBalance,
-      isTurbo,
-      isPending,
-      ordersIsOpen,
+      haveCurrency, getCurrency, fromAddress, toAddress, orderId, redirectToSwap,
+      directionOrders, desclineOrders, pairFees, balances, ordersIsOpen,
     } = this.state
-
-    const sellCoin = haveCurrency.toUpperCase()
-    const buyCoin = getCurrency.toUpperCase()
-    const balance = this.getBalance(sellCoin)
 
     if (redirectToSwap) {
       const swapUri = ({
         [SwapMode.Atomic]: `${links.atomicSwap}/${orderId}`,
-        [SwapMode.Turbo]: `${links.turboSwap}/${orderId}`
+        [SwapMode.Turbo]: `${links.turboSwap}/${orderId}`,
       })[redirectToSwap]
 
-      if (!swapUri) {
-        throw new Error('Wrong swap redirect')
-      }
-      console.log(`Redirect to swap: ${swapUri}`)
+      if (!swapUri) throw new Error('Wrong swap redirect')
       return <Redirect to={swapUri} push />
     }
 
-    let balanceTooltip: JSX.Element | null = null
-
-    if (pairFees && pairFees.byCoins) {
-      const sellCoinFee = pairFees.byCoins[sellCoin] || false
-
-      balanceTooltip = (
-        // React: Warning: Each child in a list should have a unique "key" prop
-        // why React tells that it has to have a key prop?
-        // there isn't any loops. Maybe I'm missing something...
-        <p styleName="maxAmount" key="why I am here">
-          {new BigNumber(balance).toNumber() === 0 ||
-          (sellCoinFee &&
-            new BigNumber(balance).minus(sellCoinFee.fee).isLessThanOrEqualTo(0)) ? null : (
-            <>
-              {sellCoinFee ? (
-                <FormattedMessage id="Exchange_AvialableBalance" defaultMessage="Available: " />
-              ) : (
-                <FormattedMessage id="partial767" defaultMessage="Balance: " />
-              )}
-              {sellCoinFee && sellCoinFee.fee
-                ? new BigNumber(balance)
-                    .minus(sellCoinFee.fee)
-                    .dp(5, BigNumber.ROUND_FLOOR)
-                    .toString()
-                : new BigNumber(balance).dp(5, BigNumber.ROUND_FLOOR).toString()}
-              {'  '}
-              {this.renderCoinName(sellCoin)}
-            </>
-          )}
-        </p>
-      )
-    }
-
-    //@ts-ignore: strictNullChecks
-    const haveFiat = new BigNumber(exHaveRate).times(haveAmount).dp(2, BigNumber.ROUND_CEIL)
-
-    //@ts-ignore: strictNullChecks
-    const getFiat = new BigNumber(exGetRate).times(getAmount).dp(2, BigNumber.ROUND_CEIL)
-
-    const fiatFeeCalculation =
-      pairFees && pairFees.buy && pairFees.sell
-        ? new BigNumber(pairFees.buyExRate)
-            .times(pairFees.buy.fee)
-            .plus(new BigNumber(pairFees.sellExRate).times(pairFees.sell.fee))
-            .dp(2, BigNumber.ROUND_CEIL)
-            .toNumber()
-        : 0
-
-    const oneCryptoCost = new BigNumber(maxBuyAmount).isLessThanOrEqualTo(0)
-      ? new BigNumber(0)
-      : new BigNumber(goodRate)
-
+    const sellCoin = haveCurrency.toUpperCase()
+    const buyCoin = getCurrency.toUpperCase()
     const linked = Link.all(this, 'haveAmount', 'getAmount')
-
-    const availableAmount =
-      pairFees &&
-      pairFees.byCoins &&
-      pairFees.byCoins[sellCoin] &&
-      new BigNumber(pairFees.byCoins[sellCoin].fee).isGreaterThan(0)
-        ? new BigNumber(balance).minus(pairFees.byCoins[sellCoin].fee)
-        : 0
-
-    const isLowAmount = this.checkoutLowAmount()
-
-    // temporary: show atomic/turbo switch if only there are turbo offers
-    const isShowSwapModeSwitch = directionOrders.filter(offer => offer.isTurbo).length > 0
-
-    const isTurboAllowed = (
-      turboSwap.isAssetSupported(buyCoin) &&
+    const isTurboAllowed = turboSwap.isAssetSupported(buyCoin) &&
       turboSwap.isAssetSupported(sellCoin) &&
-      // temporarily: no external addresses support at the turboswaps-alpha stage
-      // see https://github.com/swaponline/MultiCurrencyWallet/issues/3875
       fromAddress.type === AddressType.Internal &&
       toAddress.type === AddressType.Internal
-    )
 
-    const isPrice = oneCryptoCost.isGreaterThan(0) && oneCryptoCost.isFinite() && !isNonOffers
-
-    const isErrorNoOrders = isNoAnyOrders && linked.haveAmount.value > 0 && isFullLoadingComplete
-
-    const isErrorLowLiquidity =
-      !isNoAnyOrders && maxAmount > 0 && isNonOffers && linked.haveAmount.value > 0
-
-    // temporarly disable some combinations (need test)
-    const isErrorExternalDisabled =
-      (fromAddress &&
-        ![AddressType.Internal, AddressType.Metamask, AddressType.Custom].includes(
-          fromAddress.type
-        )) ||
-      (toAddress &&
-        ![AddressType.Internal, AddressType.Metamask, AddressType.Custom].includes(toAddress.type))
-
-    const isFromAddressReady =
-      (fromAddress.type === AddressType.Internal && fromAddress.value) ||
-      (fromAddress.type === AddressType.Metamask && fromAddress.value && metamask.isConnected()) ||
-      (fromAddress.type === AddressType.Custom)
-
-    const isToAddressReady =
-      (toAddress.type === AddressType.Internal && toAddress.value) ||
-      (toAddress.type === AddressType.Metamask && toAddress.value && metamask.isConnected()) ||
-      (toAddress.type === AddressType.Custom && toAddress.value)
-
-    const isBalanceReady =
-      (isTokenSell && new BigNumber(balance).isGreaterThanOrEqualTo(haveAmount)) ||
-      new BigNumber(availableAmount).isGreaterThanOrEqualTo(haveAmount) ||
-      fromAddress.type === AddressType.Custom
-
-    const isSellCoinAvailableNetwork = metamask.isAvailableNetworkByCurrency(sellCoin)
-    const isBuyCoinAvailableNetwork = metamask.isAvailableNetworkByCurrency(buyCoin)
-
-    const isSellCoinNeedAddCorrectNetwork =
-      fromAddress.type === AddressType.Metamask &&
-      !isSellCoinAvailableNetwork
-
-    const isBuyCoinNeedAddCorrectNetwork =
-      toAddress.type === AddressType.Metamask &&
-      !isBuyCoinAvailableNetwork
-
-    const isCorrectMetamaskNetwork = !metamask.isConnected() ||
-      (!isSellCoinNeedAddCorrectNetwork && !isBuyCoinNeedAddCorrectNetwork)
-
-    const isIncorrectMetamaskNetwork = metamask.isConnected() &&
-      (isSellCoinNeedAddCorrectNetwork || isBuyCoinNeedAddCorrectNetwork)
-
-    const canStartSwap =
-      !isErrorExternalDisabled &&
-      isCorrectMetamaskNetwork &&
-      linked.haveAmount.value > 0 &&
-      fromAddress &&
-      isFromAddressReady &&
-      toAddress &&
-      isToAddressReady &&
-      !isNonOffers &&
-      !this.doesComissionPreventThisOrder() &&
-      isBalanceReady &&
-      new BigNumber(getAmount).isGreaterThan(0) &&
-      !isWaitForPeerAnswer
-
-    const getTextWhyCanNotStartSwap = () => {
-      if (isErrorExternalDisabled) return <FormattedMessage id="swapDisabled" defaultMessage='Swap Disabled' />
-      if (!isCorrectMetamaskNetwork) return <FormattedMessage id="incorrectNetwork" defaultMessage='Please choose correct network' />
-      if (!(linked.haveAmount.value > 0)) return <FormattedMessage id="enterYouSend" defaultMessage='Enter "You send" amount' />
-      if (!fromAddress) return <FormattedMessage id="selectFromAddress" defaultMessage='Select "From address"' />
-      if (!isFromAddressReady) {
-        if (fromAddress.type === AddressType.Internal && !fromAddress.value)
-          return <FormattedMessage id="selectSendType" defaultMessage='Select type of "From address"' />
-        if (fromAddress.type === AddressType.Metamask && !fromAddress.value || !metamask.isConnected())
-          return <FormattedMessage id="connectYourWallet" defaultMessage='Connect your wallet in "From address"' />
-      }
-      if (!toAddress) return <FormattedMessage id="selectToAddress" defaultMessage='Select "To address"' />
-      if (!isToAddressReady) {
-        if (toAddress.type === AddressType.Internal && !toAddress.value)
-          return <FormattedMessage id="setDestination" defaultMessage='Set Destination' />
-        if (toAddress.type === AddressType.Metamask && !toAddress.value || !metamask.isConnected())
-          return <FormattedMessage id="connectDestinationWallet" defaultMessage='Connect your Destination wallet' />
-        if (toAddress.type === AddressType.Internal && !toAddress.value)
-          return <FormattedMessage id="enterToAddress" defaultMessage='Enter Destination wallet' />
-      }
-      if (isNonOffers) return <FormattedMessage id="noOffers" defaultMessage='No Offers' />
-      if (this.doesComissionPreventThisOrder()) return <FormattedMessage id="lowAmount" defaultMessage='Low amount' />
-      if (!isBalanceReady) {
-        if (
-          (isTokenSell && !new BigNumber(balance).isGreaterThanOrEqualTo(haveAmount)) ||
-          !new BigNumber(availableAmount).isGreaterThanOrEqualTo(haveAmount)
-          )
-          return <FormattedMessage id="enterLesserAmount" defaultMessage='Enter lesser amount to "You send"' />
-      }
-      if (!(new BigNumber(getAmount).isGreaterThan(0))) return <FormattedMessage id="errorWithGetAmount" defaultMessage='"You get" no more than 0' />
-      if (isWaitForPeerAnswer) return <FormattedMessage id="waitPeerAnswer" defaultMessage='Wait peer answer' />
-
-      return <FormattedMessage id="contactSupport" defaultMessage='Please contact support' />
-    }
-
-    const isIncompletedSwaps = !!desclineOrders.length
-
-    const isDevBuild = (config.env === 'development')
-
-    const { coin: sellCoinName, blockchain: sellCoinBlockchain } = getCoinInfo(sellCoin)
-    const { coin: buyCoinName, blockchain: buyCoinBlockchain } = getCoinInfo(buyCoin)
-
-    const sellNativeCurrency = sellCoinBlockchain || sellCoinName
-    const buyNativeCurrency = buyCoinBlockchain || buyCoinName
-
-    const networkNeedsToBeUsed = isSellCoinNeedAddCorrectNetwork && sellNativeCurrency || isBuyCoinNeedAddCorrectNetwork && buyNativeCurrency
-
-    // when Add EIP-3326: wallet_switchEthereumChain remove this
-    const isEthNativeCoin = [sellNativeCurrency, buyNativeCurrency].includes('ETH')
-    const isMetamaskProvider = (getAccount(wagmiConfig).connector?.name ?? '') === 'MetaMask'
-
-    const Form = (
-      <div styleName="section">
-        <div styleName="formExchange">
-          <div styleName="userSendAndGet">
-            <div>
-              <SelectGroup
-                activeFiat={activeFiat}
-                inputValueLink={linked.haveAmount.pipe(this.setAmount)}
-                selectedValue={haveCurrency}
-                onSelect={this.handleSetHaveValue}
-                label={<FormattedMessage id="MyOrdersYouSend" defaultMessage="You send" />}
-                id="Exchange456"
-                placeholder="0.00000000"
-                fiat={maxAmount > 0 && isNonOffers ? 0 : haveFiat}
-                currencies={currencies}
-                onFocus={() => this.extendedControlsSet(true)}
-                onBlur={() => setTimeout(() => this.extendedControlsSet(false), 200)}
-                inputToolTip={(haveType !== AddressType.Custom) && balanceTooltip}
-              />
-
-              <AddressSelect
-                label={<FormattedMessage id="Exchange_FromAddress" defaultMessage="From address" />}
-                currency={haveCurrency}
-                balance={this.getBalance(sellCoin)}
-                selectedType={haveType}
-                role={AddressRole.Send}
-                hasError={false}
-                placeholder="From address"
-                onChange={(addrData) => this.applyAddress(AddressRole.Send, addrData)}
-              />
-            </div>
-
-            <div styleName="switchButton">
-              <Switching noneBorder onClick={this.flipCurrency} />
-            </div>
-
-            <div>
-              <SelectGroup
-                activeFiat={activeFiat}
-                dataTut="get"
-                inputValueLink={linked.getAmount}
-                selectedValue={getCurrency}
-                onSelect={this.handleSetGetValue}
-                disabled={true} // value calculated from market price
-                label={<FormattedMessage id="partial255" defaultMessage="You get" />}
-                id="Exchange472"
-                currencies={addSelectedItems}
-                fiat={getFiat}
-                error={isLowAmount}
-              />
-
-              <AddressSelect
-                label={<FormattedMessage id="Exchange_ToAddress" defaultMessage="To address" />}
-                role={AddressRole.Receive}
-                currency={getCurrency}
-                balance={this.getBalance(buyCoin)}
-                selectedType={getType}
-                hasError={false}
-                placeholder="To address"
-                onChange={(addrData) => this.applyAddress(AddressRole.Receive, addrData)}
-              />
-            </div>
-          </div>
-
-          {isShowSwapModeSwitch &&
-            <div styleName={`swapModeSelector ${isTurboAllowed ? '' : 'disabled'}`}>
-              <div styleName="toggle">
-                <div styleName="toggleText">
-                  <FormattedMessage id="AtomicSwap_Title" defaultMessage="Atomic swap" />
-                </div>
-                <Toggle checked={isTurbo} isDisabled={!isTurboAllowed} onChange={() => this.setState((state) => ({ isTurbo: !state.isTurbo }))} />
-                <div styleName="toggleText">
-                  <TurboIcon />
-                  <span>
-                    <FormattedMessage id="TurboSwap_Title" defaultMessage="Turbo swap" />
-                    &nbsp;
-                    <a href="https://github.com/swaponline/MultiCurrencyWallet/blob/master/docs/TURBO_SWAPS.md" target="_blank">(?)</a>
-                  </span>
-                </div>
-              </div>
-            </div>
-          }
-
-          <div styleName="errors">
-            {isErrorNoOrders && (
-              <Fragment>
-                <p styleName="error">
-                  <FormattedMessage
-                    id="PartialPriceNoOrdersReduce"
-                    defaultMessage="No orders found, try later or change the currency pair"
-                  />
-                </p>
-              </Fragment>
-            )}
-
-            {isIncorrectMetamaskNetwork && (isEthNativeCoin || !isMetamaskProvider) && (
-              <Fragment>
-                <p styleName="error">
-                  <FormattedMessage
-                    id="chooseCorrectNetwork"
-                    defaultMessage="Please open connected wallet and choose {br}{chainName}"
-                    values={{
-                      br: <br />,
-                      chainName: config?.evmNetworks?.[networkNeedsToBeUsed]?.chainName || 'Correct Network'
-                    }}
-                  />
-                </p>
-              </Fragment>
-            )}
-
-            {isErrorLowLiquidity && (
-              <Fragment>
-                <p styleName="error">
-                  <FormattedMessage
-                    id="PartialPriceNoOrdersReduceAllInfo"
-                    defaultMessage="This trade amount is too high for present market liquidity. Please reduce amount to {maxForSell}."
-                    values={{
-                      maxForBuy: `${maxAmount} ${this.renderCoinName(getCurrency)}`,
-                      maxForSell: `${new BigNumber(maxBuyAmount).toFixed(8)} ${this.renderCoinName(haveCurrency)}`,
-                    }}
-                  />
-                </p>
-              </Fragment>
-            )}
-
-            {isLowAmount && (
-              <p styleName="error">
-                <FormattedMessage
-                  id="ErrorBtcLowAmount"
-                  defaultMessage="This amount is too low, does not cover mining fee"
-                  values={{
-                    btcAmount:
-                      this.state.haveCurrency === 'btc'
-                        ? this.state.haveAmount
-                        : this.state.getAmount,
-                  }}
-                />
-              </p>
-            )}
-
-            {isDeclinedOffer && (
-              <div styleName="smallError">
-                <p styleName="error errorLink" onClick={this.goDeclimeFaq}>
-                  {' '}
-                  <FormattedMessage
-                    id="PartialOfferCantProceed1"
-                    defaultMessage="Request rejected, possibly you have not complete another swap {br}{link}"
-                    values={{
-                      link: (
-                        <a className="errorLink" role="button" onClick={this.goDeclimeFaq}>
-                          {' '}
-                          <FormattedMessage
-                            id="PartialOfferCantProceed1_1"
-                            defaultMessage="Check here"
-                          />
-                        </a>
-                      ),
-                      br: <br />,
-                    }}
-                  />
-                </p>
-              </div>
-            )}
-
-            {isErrorExternalDisabled && (
-              <p styleName="error">
-                The exchange is temporarily disabled for some external addresses (under maintenance)
-              </p>
-            )}
-          </div>
-
-          <div styleName="conditions">
-            <div styleName="price">
-              <FormattedMessage id="Exchange_BestPrice" defaultMessage="Best price:" />{' '}
-              {!isPrice && !isErrorNoOrders && <InlineLoader />}
-              {isPrice &&
-                `1 ${getCurrency.toUpperCase()} = ${oneCryptoCost.toFixed(
-                  5
-                )} ${this.renderCoinName(haveCurrency)}`}
-              {isErrorNoOrders && '?'}
-            </div>
-
-            <div styleName="fees">
-              <div styleName="serviceFee">
-                <span>
-                  <FormattedMessage id="Exchange_ServiceFee" defaultMessage="Service fee" />:
-                </span>
-                &nbsp;
-                <span>0</span>
-              </div>
-
-              <div styleName="minerFee">
-                <span>
-                  <FormattedMessage id="Exchange_MinerFees" defaultMessage="Miner fee" />:
-                </span>
-                &nbsp;
-
-                {/* Fees info */}
-                <>
-                  {isPending || !pairFees ? (
-                    <span>
-                      <InlineLoader />
-                    </span>
-                  ) : (
-                    <span>
-                      {pairFees.sell.fee} {pairFees.sell.coin} + {pairFees.buy.fee} {pairFees.buy.coin}
-                      {' ≈ '}
-                      {fiatFeeCalculation > 0 ? <>${fiatFeeCalculation}</> : 0}
-                      {' '}
-                    </span>
-                  )}
-                  <button
-                    className="fas fa-sync-alt"
-                    styleName="minerFeeUpdateBtn"
-                    onClick={this.updateFees}
-                    disabled={isPending}
-                  />
-                  <a
-                    href="https://wiki.swaponline.io/faq/why-i-pay-ming-fees-of-btc-and-eth-both-why-not-seller/"
-                    target="_blank"
-                  >
-                    (?)
-                  </a>
-                </>
-              </div>
-            </div>
-          </div>
-
-          {isWaitForPeerAnswer && (
-            <div styleName="swapStartStatus">
-              <div styleName="swapStartStatusLoader">
-                <InlineLoader />
-              </div>
-              {' '}
-              <FormattedMessage
-                id="partial291"
-                defaultMessage="Waiting for another participant (30 sec)"
-              />
-            </div>
-          )}
-
-          <div styleName="buttons">
-            {isTokenSell && linked.haveAmount.value > 0 && !hasTokenAllowance ? (
-              <Button
-                id='exchangeButton'
-                styleName="button"
-                onClick={this.approveTheToken}
-                disabled={!canStartSwap || isPendingTokenApprove}
-                pending={isPendingTokenApprove}
-                blue
-              >
-                {canStartSwap ?
-                      <FormattedMessage
-                        id="FormattedMessageIdApprove"
-                        defaultMessage="Approve {token}"
-                        values={{ token: haveCurrency.toUpperCase() }}
-                      />
-                  : getTextWhyCanNotStartSwap()
-                }
-              </Button>
-            ) : (isIncorrectMetamaskNetwork && !isEthNativeCoin && isMetamaskProvider) ? (
-              <Button
-                styleName="button"
-                onClick={this.handleAddCorrectNetwork}
-                blue
-              >
-                <FormattedMessage
-                  id="switchToCorrectNetwork"
-                  defaultMessage="Switch to {br}{chainName}"
-                  values={{
-                    br: <br />,
-                    chainName: config?.evmNetworks?.[networkNeedsToBeUsed]?.chainName || 'Correct Network'
-                  }}
-                />
-              </Button>
-            ) : (
-              <Button
-                id='exchangeButton'
-                styleName="button"
-                onClick={this.initSwap}
-                disabled={!canStartSwap}
-                blue
-              >
-                {canStartSwap
-                  ? <FormattedMessage id="partial541" defaultMessage="Exchange now" />
-                  : getTextWhyCanNotStartSwap()}
-              </Button>
-            )}
-
-            <>
-              <Button
-                id="createOrderReactTooltipMessageForUser"
-                styleName={`button ${haveBalance ? '' : 'noMoney'}`}
-                //@ts-ignore: strictNullChecks
-                onClick={haveBalance ? this.createOffer : null}
-                link
-              >
-                <FormattedMessage id="orders128" defaultMessage="Create offer" />
-              </Button>
-
-              <ThemeTooltip
-                id="createOrderReactTooltipMessageForUser"
-                effect="solid"
-                place="bottom"
-              >
-                {haveBalance ? (
-                  <FormattedMessage
-                    id="createOrderMessageForUser"
-                    defaultMessage="You must be online all the time, otherwise your order will not be visible to other users"
-                  />
-                ) : (
-                  <FormattedMessage
-                    id="createOrderNoManyMessageForUser"
-                    defaultMessage="Top up your balance"
-                  />
-                )}
-              </ThemeTooltip>
-            </>
-            {(!isWidgetBuild || isDevBuild) && (
-              <>
-                <div styleName="link button-like liquidity">
-                  <a href={!isChromeExtention ? `#${links.marketmaker}/` : `#${links.marketmaker}/{MATIC}WBTC`}>
-                    <FormattedMessage id="AddLiquidity" defaultMessage="Add Liquidity" />
-                  </a>
-                </div>
-              </>
-            )}
-
-            {isIncompletedSwaps && (
-              <Button blue styleName="buttonContinueSwap" onClick={this.showIncompleteSwap}>
-                <FormattedMessage id="continueDeclined977" defaultMessage="Continue your swaps" />
-              </Button>
-            )}
-          </div>
-
-          <div styleName="networkStatusPlace">
-            <NetworkStatus />
-          </div>
-        </div>
-      </div>
-    )
+    const liquidityUrl = !isWidgetBuild || config.env === 'development'
+      ? `#${links.marketmaker}/${isChromeExtention ? '{MATIC}WBTC' : ''}`
+      : undefined
 
     return (
       <div styleName="exchangeWrap">
-        <div
-          styleName="promoContainer"
-          //@ts-ignore: strictNullChecks
-          ref={(ref) => (this.promoContainer = ref)}
-        >
+        <div styleName="promoContainer">
           <div styleName="container">
-            <>
-              <Promo />
+            <Promo />
 
-              {Form}
+            <AtomicSwapForm
+              values={this.state}
+              activeFiat={activeFiat}
+              currencies={currencies}
+              addSelectedItems={addSelectedItems}
+              sendLink={linked.haveAmount.pipe(this.setAmount)}
+              receiveLink={linked.getAmount}
+              sellBalance={this.getBalance(sellCoin)}
+              buyBalance={this.getBalance(buyCoin)}
+              {...this.getNetworkStatus()}
+              showTurboSwitch={directionOrders.some(offer => offer.isTurbo)}
+              isTurboAllowed={isTurboAllowed}
+              hasIncompleteSwaps={desclineOrders.length > 0}
+              liquidityUrl={liquidityUrl}
+              onSendCurrency={this.handleSetHaveValue}
+              onReceiveCurrency={this.handleSetGetValue}
+              onAddress={this.applyAddress}
+              onFlip={this.flipCurrency}
+              onToggleTurbo={() => this.setState(state => ({ isTurbo: !state.isTurbo }))}
+              onDeclineHelp={this.goDeclimeFaq}
+              onRefreshFees={this.updateFees}
+              onApprove={this.approveTheToken}
+              onSwap={this.initSwap}
+              onCreateOffer={this.createOffer}
+              onContinue={this.showIncompleteSwap}
+            />
 
-              <Button
-                id="orderbookBtn"
-                onClick={this.toggleOrdersVisibility}
-                styleName="button orderbook"
-                link
-              >
-                <FormattedMessage id="Orderbook" defaultMessage="Orderbook" />
-              </Button>
+            <Button
+              id="orderbookBtn"
+              onClick={this.toggleOrdersVisibility}
+              styleName="button orderbook"
+              link
+            >
+              <FormattedMessage id="Orderbook" defaultMessage="Orderbook" />
+            </Button>
 
-              {ordersIsOpen ? (
-                <Orders
-                  sell={haveCurrency}
-                  buy={getCurrency}
-                  linkedOrderId={linkedOrderId}
-                  pairFees={pairFees}
-                  balances={balances}
-                  checkSwapAllow={this.checkBalanceForSwapPossibility}
-                  checkSwapExists={this.checkSwapExists}
-                />
-              ) : null}
+            {ordersIsOpen ? (
+              <Orders
+                sell={haveCurrency}
+                buy={getCurrency}
+                linkedOrderId={linkedOrderId}
+                pairFees={pairFees}
+                balances={balances}
+                checkSwapAllow={this.checkBalanceForSwapPossibility}
+                checkSwapExists={this.checkSwapExists}
+              />
+            ) : null}
 
-              {config?.showHowItsWork && (
-                <>
-                  <HowItWorks />
-                  <VideoAndFeatures />
-                  <Quote />
-                </>
-              )}
-            </>
+            {config?.showHowItsWork && (
+              <>
+                <HowItWorks />
+                <VideoAndFeatures />
+                <Quote />
+              </>
+            )}
           </div>
         </div>
       </div>
