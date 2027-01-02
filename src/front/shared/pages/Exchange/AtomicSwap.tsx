@@ -30,7 +30,7 @@ import { getAccount, watchAccount } from '@wagmi/core'
 import { wagmiConfig } from 'lib/appkit'
 
 import { AddressType, AddressRole } from 'domain/address'
-import type { SwapAddress } from 'domain/swapEligibility'
+import { getSwapBlocker, type SwapAddress } from 'domain/swapEligibility'
 import { SwapMode } from 'domain/swap'
 import { getOrderQuote, type MarketOffer } from 'common/domain/orderQuote'
 import Orders from './Orders/Orders'
@@ -67,7 +67,6 @@ type ExchangeProps = {
 type ExchangeState = AtomicFormValues & {
   peer: string
   showTurboSwitch: boolean
-  wayToDeclinedOrder: string
   ordersIsOpen: boolean
   orderId?: string
   redirectToSwap: null | SwapMode
@@ -112,11 +111,12 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     orders: [],
   }
 
-  onRequestAnswer: (newOrder: IUniversalObj, isAccepted: boolean) => void
+  private checkingOrder = false
   private allowanceVersion = 0
   private pollTimer?: ReturnType<typeof setInterval>
   private initialTimer?: ReturnType<typeof setTimeout>
   private declineTimer?: ReturnType<typeof setTimeout>
+  private requestTimer?: ReturnType<typeof setTimeout>
   private cancelInit?: () => void
   private stopOrders?: () => void
 
@@ -132,7 +132,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
   constructor(props) {
     super(props)
-    this.onRequestAnswer = () => {}
 
     const {
       allCurrencies,
@@ -195,7 +194,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       maxBuyAmount: 0,
       peer: '',
       showTurboSwitch: false,
-      wayToDeclinedOrder: '',
       goodRate: 0,
       isNonOffers: false,
       isNoAnyOrders: false,
@@ -482,6 +480,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     clearInterval(this.pollTimer)
     clearTimeout(this.initialTimer)
     clearTimeout(this.declineTimer)
+    clearTimeout(this.requestTimer)
     this.quoteLoader.cancel()
     this.cancelInit?.()
     this.stopOrders?.()
@@ -603,6 +602,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { sellCurrency, buyCurrency, amount, fromType, isSilentError } = checkParams
     const buyWallet = actions.core.getWallet({ currency: buyCurrency })
     const sellWallet = actions.core.getWallet({ currency: sellCurrency })
+    if (!sellWallet || !buyWallet) return false
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
@@ -658,7 +658,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
 
     if (!balanceIsOk) {
-      const { address } = actions.core.getWallet({ currency: sellCurrency })
+      const { address } = sellWallet
       const {
         sell: {
           fee: sellFee,
@@ -723,38 +723,54 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     return true
   }
 
-  approveTheToken = async () => {
-    const { haveCurrency, haveAmount, haveType, getCurrency, orderId } = this.state
+  private withCurrentOrder = async (onReady: () => void) => {
+    const selected = this.state
+    const { haveCurrency, haveAmount, haveType, getCurrency, orderId } = selected
+    if (!orderId || this.checkingOrder || selected.isPendingTokenApprove || selected.isWaitForPeerAnswer) return
 
-    if (
-      !this.checkBalanceForSwapPossibility({
-        sellCurrency: haveCurrency,
-        buyCurrency: getCurrency,
-        amount: haveAmount,
-        balance: this.getBalance(haveCurrency),
-        fromType: haveType,
-      })
-    ) {
-      return false
+    if (!this.checkBalanceForSwapPossibility({
+      sellCurrency: haveCurrency,
+      buyCurrency: getCurrency,
+      amount: haveAmount,
+      fromType: haveType,
+    })) return
+
+    this.checkingOrder = true
+    try {
+      const exists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
+      if (!this._mounted || exists === null) return
+      const current = this.state
+      if (
+        current.orderId !== orderId || current.peer !== selected.peer ||
+        current.haveCurrency !== haveCurrency || current.getCurrency !== getCurrency ||
+        current.haveAmount !== haveAmount || current.getAmount !== selected.getAmount ||
+        current.fromAddress !== selected.fromAddress || current.toAddress !== selected.toAddress ||
+        current.pairFees !== selected.pairFees || current.hasTokenAllowance !== selected.hasTokenAllowance
+      ) return
+
+      const { connected, wrongNetwork } = this.getNetworkStatus()
+      if (getSwapBlocker(current, this.getBalance(haveCurrency), connected, !!wrongNetwork)) return
+      if (exists) {
+        actions.notifications.show(
+          constants.notifications.ErrorNotification,
+          { error: 'You have Exists Swap with order participant. Please use orderbook for start swap with this pair.' }
+        )
+        return
+      }
+      onReady()
+    } catch (error) {
+      if (this._mounted) this.reportError(error, 'Checking the selected order')
+    } finally {
+      this.checkingOrder = false
     }
+  }
 
-    const isSwapExists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
-
-    if (isSwapExists) {
-      actions.notifications.show(
-        constants.notifications.ErrorNotification,
-        { error: 'You have Exists Swap with order participant. Please use orderbook for start swap with this pair.' }
-      )
-      return false
-    }
-
-    this.setState(() => ({
-      isPendingTokenApprove: true,
-    }))
-
+  approveTheToken = () => this.withCurrentOrder(() => {
+    const { haveCurrency, haveAmount } = this.state
     const { coin: haveCurrencyName } = getCoinInfo(haveCurrency)
     const coinStandard = COIN_DATA[haveCurrency.toUpperCase()].standard.toLowerCase()
 
+    this.setState({ isPendingTokenApprove: true })
     actions[coinStandard]
       .approve({
         to: config.swapContract[coinStandard],
@@ -762,7 +778,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
         amount: haveAmount,
       })
       .then((txHash) => {
-        this.updateTokenAllowance()
+        if (this._mounted) this.updateTokenAllowance()
 
         actions.notifications.show(
           constants.notifications.Message,
@@ -789,42 +805,14 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
         this.reportError(error, `approve a token(${haveCurrency})`)
       })
       .finally(() => {
-        this.setState(() => ({
-          isPendingTokenApprove: false,
-        }))
+        if (this._mounted) this.setState({ isPendingTokenApprove: false })
       })
-  }
+  })
 
-  initSwap = async () => {
+  initSwap = () => this.withCurrentOrder(() => {
     const { decline } = this.props
-
-    const { haveCurrency, haveAmount, getCurrency, haveType, orderId } = this.state
-    const haveTicker = haveCurrency.toUpperCase()
-    const getTicker = getCurrency.toUpperCase()
-
-    feedback.exchangeForm.requestedSwap(`${haveTicker}->${getTicker}`)
-
-    if (
-      !this.checkBalanceForSwapPossibility({
-        sellCurrency: haveCurrency,
-        buyCurrency: getCurrency,
-        amount: haveAmount,
-        balance: this.getBalance(haveCurrency),
-        fromType: haveType,
-      })
-    ) {
-      return false
-    }
-
-    const isSwapExists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
-
-    if (isSwapExists) {
-      actions.notifications.show(
-        constants.notifications.ErrorNotification,
-        { error: 'You have Exists Swap with order participant. Please use orderbook for start swap with this pair.' }
-      )
-      return false
-    }
+    const { haveCurrency, getCurrency } = this.state
+    feedback.exchangeForm.requestedSwap(`${haveCurrency.toUpperCase()}->${getCurrency.toUpperCase()}`)
 
     if (decline.length === 0) {
       this.sendRequestForPartial()
@@ -839,13 +827,14 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
         this.sendRequestForPartial()
       }
     }
-  }
+  })
 
   checkSwapExists = async (params) => {
     const { haveCurrency, getCurrency, orderId } = params
 
     const sellWallet = actions.core.getWallet({ currency: haveCurrency })
     const buyWallet = actions.core.getWallet({ currency: getCurrency })
+    if (!sellWallet || !buyWallet) return null
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
@@ -901,7 +890,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const {
       peer,
       orderId,
-      fromAddress,
       toAddress,
       haveAmount,
       getAmount,
@@ -909,14 +897,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
       maxBuyAmount,
     } = this.state
 
-    console.group('Exchange > sendRequestForPartial')
-    console.log(`${haveAmount} FROM ${fromAddress.value}`)
-    console.log(`${getAmount} TO ${toAddress.value}`)
-    console.groupEnd()
-
-    if (!String(getAmount) || !peer || !orderId || !String(haveAmount)) {
-      return
-    }
+    if (!peer || !orderId || !(haveAmount > 0) || !(getAmount > 0)) return
 
     const newValues = {
       sellAmount: new BigNumber(maxBuyAmount).isEqualTo(haveAmount) ? maxAmount : getAmount,
@@ -930,45 +911,25 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     const requestTimeoutSec = config && config.isWidgetBuild ? 60 : 30
 
-    const requestTimeout = setTimeout(() => {
-      deferPeer(peer)
-      this.getLinkToDeclineSwap()
-      this.setDeclinedOffer()
-    }, requestTimeoutSec * 1000)
-
-    this.onRequestAnswer = (newOrder, isAccepted) => {
-      clearTimeout(requestTimeout)
-      if (isAccepted) {
-        this.setState(() => ({
+    const onAnswer = (newOrder: { id: string, isTurbo?: boolean } | null, accepted: boolean) => {
+      if (!this._mounted || this.requestTimer !== timer) return
+      clearTimeout(timer)
+      this.requestTimer = undefined
+      if (accepted && newOrder) {
+        this.setState({
           redirectToSwap: newOrder.isTurbo ? SwapMode.Turbo : SwapMode.Atomic,
           orderId: newOrder.id,
           isWaitForPeerAnswer: false,
-        }))
+        })
       } else {
         deferPeer(peer)
-        this.getLinkToDeclineSwap()
         this.setDeclinedOffer()
       }
     }
 
-    actions.core.sendRequestForPartial(orderId, newValues, destination, this.onRequestAnswer)
-  }
-
-  getLinkToDeclineSwap = () => {
-    //@ts-ignore: strictNullChecks
-    const orders = SwapApp.shared().services.orders.items
-
-    const unfinishedOrder = orders
-      .filter((item) => item.isProcessing === true)
-      .filter((item) => item.participant)
-      .filter((item) => item.participant.peer === this.state.peer)
-      .filter((item) => item.sellCurrency === this.state.getCurrency.toUpperCase())[0]
-
-    if (!unfinishedOrder) return
-
-    this.setState(() => ({
-      wayToDeclinedOrder: `swaps/${unfinishedOrder.sellCurrency}-${unfinishedOrder.sellCurrency}/${unfinishedOrder.id}`,
-    }))
+    const timer = setTimeout(() => onAnswer(null, false), requestTimeoutSec * 1000)
+    this.requestTimer = timer
+    actions.core.sendRequestForPartial(orderId, newValues, destination, onAnswer)
   }
 
   returnNeedCurrency = (haveCurrency, getCurrency): void => {
