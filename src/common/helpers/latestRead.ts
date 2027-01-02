@@ -19,7 +19,10 @@ export function createLatestRead(timeoutMs = 30_000) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const interrupt = new Promise<typeof cancelled>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error('Request timed out')), timeoutMs)
-      stop = () => resolve(cancelled)
+      stop = () => {
+        clearTimeout(timer)
+        resolve(cancelled)
+      }
     })
     const active = stop
     const current = () => active === stop

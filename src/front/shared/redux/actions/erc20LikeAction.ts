@@ -1,4 +1,5 @@
 import Web3 from 'web3'
+import { sameAddress } from 'common/domain/walletSelection'
 import InputDataDecoder from 'ethereum-input-data-decoder'
 import TokenAbi from 'human-standard-token-abi'
 import WrappedCoinAbi from 'common/wrappedcoin/abi.json'
@@ -470,7 +471,9 @@ class Erc20LikeAction {
 
   send = async (params) => {
     const { name, from, to, amount, ...feeConfig } = params
-    const { tokenContract, decimals } = this.returnTokenInfo(name)
+    const { tokenContract, contractAddress, decimals, tokenKey, address } = this.returnTokenInfo(name)
+    if (!sameAddress(from, address)) throw new Error('Wrong token sender')
+    const connected = metamask.isConnected()
     const feeResult = await this.fetchFees({ ...feeConfig })
     const txArguments = {
       gas: '0x00',
@@ -478,31 +481,23 @@ class Erc20LikeAction {
       from,
     }
 
-    const hexAmountWithDecimals = new BigNumber(amount)
-      .multipliedBy(10 ** decimals)
+    const units = new BigNumber(amount).shiftedBy(Number(decimals))
+    if (!units.isInteger() || !units.gt(0)) throw new Error('Invalid token amount')
+    const transfer = tokenContract.methods.transfer(to, '0x' + units.toString(16))
+    const gasLimitCalculated = await transfer.estimateGas(txArguments)
+    txArguments.gas = '0x' + new BigNumber(gasLimitCalculated)
+      .multipliedBy(1.05)
+      .integerValue(BigNumber.ROUND_HALF_UP)
       .toString(16)
-    const walletData = actions.core.getWallet({
-      address: from,
-      currency: name,
-    })
 
-    return new Promise(async (res, rej) => {
-      const gasLimitCalculated = await tokenContract.methods
-        .transfer(to, `0x${hexAmountWithDecimals}`)
-        .estimateGas(txArguments)
-
-      const gasLimitWithPercentForSuccess = new BigNumber(
-        new BigNumber(gasLimitCalculated)
-          .multipliedBy(1.05) // + 5% -  множитель добавочного газа, если будет фейл транзакции - увеличит (1.05 +5%, 1.1 +10%)
-          .toFixed(0)
-      ).toString(16)
-
-      txArguments.gas = `0x${gasLimitWithPercentForSuccess}`
-
-      tokenContract.methods
-        // hex amount fixes a BigNumber error
-        .transfer(to, `0x${hexAmountWithDecimals}`)
-        .send(txArguments)
+    const walletData = actions.core.getWallet({ address: from, currency: tokenKey, connected })
+    if (!walletData || walletData.standard !== this.standard || !sameAddress(walletData.address, from) ||
+        !sameAddress(walletData.contractAddress, contractAddress) || walletData.decimals !== decimals ||
+        connected !== metamask.isConnected() || (connected && !metamask.isAvailableNetworkByCurrency(tokenKey))) {
+      throw new Error('Token sender or network changed')
+    }
+    return new Promise((res, rej) => {
+      transfer.send(txArguments)
         .on('transactionHash', (hash) => {
           reducers.transactions.addTransactionToQueue({
             networkCoin: this.currency,
