@@ -14,16 +14,40 @@ rejected promise without opening an RPC connection.
 | `src/bot` | Bot, core and common | Market maker configuration and order handling |
 
 Run `npm run check:pr` from the repository root with dependencies installed.
-It checks static imports, type-checks the domain without browser or Node
-globals, then runs the Jest suites under `tests/unit`. A boundary violation
-names the importing file and line. Move the calculation into the shared
-layer and supply application data at the call site.
+It checks imports and runs two type checks before Jest starts. The first
+checks the domain in strict mode without browser or Node globals. The
+second checks the application and its tests against `tsconfig.json`.
+If an import crosses a boundary, the report names the file and line.
+Move the calculation into the shared layer and supply application data
+at the call site.
 
 For a new rule, add a unit test with representative inputs, the expected
 units, and an unavailable or invalid input if the caller can supply one.
-Use `npm run check:domain` for a quick type check. The PR workflow also
-builds mainnet, the mainnet widget and the testnet test bundle. Network
-tests and device checks run separately.
+Use `npm run check:domain` while working on a rule. Run `npm run check:types`
+to check its callers and test fixtures without building a bundle.
+When the checks and the Jest suites under `tests/unit` pass, the PR
+workflow builds mainnet, the mainnet widget and the testnet test bundle.
+Network tests and device checks run separately.
+
+## Check the review size before pushing
+
+Run `npm run check:review-size -- origin/master` to compare your branch with
+its merge base. For a stacked PR, replace `origin/master` with its parent
+branch. You can also pass two commits, base first. Use
+`npm run check:review-size -- --cached` to check staged changes against HEAD
+or append the parent branch to include earlier commits on your branch.
+
+The command reads local Git data. It reports the first cut in any large file
+and warns when the combined review would be skipped. If a cut separates a
+caller from its logic, move a complete change and its tests to a smaller PR.
+
+The pinned review action uses 40 context lines and switches to numbered
+excerpts above 30,000 bytes per file. It skips binary files, invalid UTF-8
+and diffs above 500,000 bytes. It omits lockfiles from the combined pass,
+which has a 120,000 byte limit. Only the first 40 parts run.
+
+Size warnings are advisory. A small diff can still receive a partial review.
+Read the report for the latest commit to confirm actual coverage.
 
 ## Developer Program
 

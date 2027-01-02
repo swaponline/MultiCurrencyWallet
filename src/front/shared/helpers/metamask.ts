@@ -10,7 +10,6 @@
 
 import { getAccount, watchAccount, getChainId, disconnect, switchChain } from '@wagmi/core'
 import actions from 'redux/actions'
-import { constants } from 'helpers'
 import { cachedBalance, nativeBalanceKey } from './evmBalance'
 import config from './externalConfig'
 import SwapApp from 'swap.app'
