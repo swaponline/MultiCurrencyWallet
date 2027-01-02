@@ -2,6 +2,7 @@ import apiLooper from '../apiLooper'
 import { BigNumber } from 'bignumber.js'
 import * as bitcoin from 'bitcoinjs-lib'
 import { estimateUtxoBytes, getBtcMultisigSize } from 'common/domain/utxoSize'
+import { isTransactionHex, requireTransactionId, toSatoshis } from 'common/domain/utxoTransfer'
 import { isLegacyUtxoAddress } from 'common/domain/address'
 import constants from 'common/helpers/constants'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
@@ -229,49 +230,37 @@ export interface IBtcUnspent {
   vout: number,
   spentTxid: string,
 }
-// @To-do - make interface - ответ этой функции общий для все блокчейнов
-const fetchUnspents = (options): Promise<IBtcUnspent[]> => {
-  const {
-    address,
-    apiBitpay,
-    cacheResponse,
-    NETWORK,
-  } = options
-
-  return new Promise((resolve, reject) => {
-    apiLooper.get(
-      apiBitpay || getBitpay(NETWORK),
-      `/address/${address}?unspent=true&limit=1000000`,
-      {
-        cacheResponse: (cacheResponse || 5000),
-        inQuery: {
-          delay: 500,
-          name: `bitpay`,
-        },
-      }
-    ).then((answer: any) => {
-      resolve(answer.map((txInfo, index) => {
-        return {
-          address,
-          amount: new BigNumber(txInfo.value).dividedBy(1e8).toNumber(),
-          confirmations: txInfo.confirmations,
-          height: txInfo.mintHeight,
-          satoshis: txInfo.value,
-          scriptPubKey: txInfo.script,
-          txid: txInfo.mintTxid,
-          vout: txInfo.mintIndex,
-          spentTxid: txInfo.spentTxid,
-        }
-      }))
-    }).catch((error) => {
-      console.error('btc fetchUnspents error', error)
-      reject(error)
-    })
+const fetchUnspents = async (options): Promise<IBtcUnspent[]> => {
+  const { address, apiBitpay, cacheResponse, NETWORK } = options
+  const answer: any = await apiLooper.get(
+    apiBitpay || getBitpay(NETWORK),
+    `/address/${address}?unspent=true&limit=1000000`,
+    {
+      cacheResponse: cacheResponse || 5000,
+      inQuery: { delay: 500, name: 'bitpay' },
+    }
+  )
+  if (!Array.isArray(answer)) throw new TypeError('Invalid BTC input list')
+  return answer.map(txInfo => {
+    const value = txInfo?.value
+    const satoshis = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+    if (!Number.isSafeInteger(satoshis) || satoshis < 0) throw new RangeError('Invalid BTC input value')
+    return {
+      address,
+      amount: new BigNumber(satoshis).shiftedBy(-8).toNumber(),
+      confirmations: txInfo.confirmations,
+      height: txInfo.mintHeight,
+      satoshis,
+      scriptPubKey: txInfo.script,
+      txid: txInfo.mintTxid,
+      vout: txInfo.mintIndex,
+      spentTxid: txInfo.spentTxid,
+    }
   })
 }
 
 interface IPrepareUnspentsOptions {
-  amount: number,
+  amount: BigNumber.Value,
   unspents: IBtcUnspent[],
 }
 /**
@@ -326,93 +315,44 @@ const prepareUnspents = (options: IPrepareUnspentsOptions): Promise<IBtcUnspent[
   })
 }
 
-// @ToDo - интерфейс - возврашет объект { txid }
-const broadcastTx = (options): any => {
-  const {
-    txRaw,
-    apiBitpay,
-    apiBlocyper,
-    onBroadcastError,
-    NETWORK,
-  } = options
+const broadcastTx = async (options): Promise<{ txid: string }> => {
+  const { txRaw, apiBitpay, apiBlocyper, onBroadcastError, NETWORK } = options
+  if (!isTransactionHex(txRaw)) throw new Error('Invalid prepared BTC transaction')
 
-  return new Promise(async (resolve, reject) => {
-    let answer : any | boolean = false // @ToDo - make interface for api answer 
-    try {
-      answer = await apiLooper.post(apiBitpay || getBitpay(NETWORK), `/tx/send`, {
-        body: {
-          rawTx: txRaw,
-        },
-        reportErrors: (error) => {
-          console.log('BitPay broadcastTx error', error)
-          return true
-        },
-        inQuery: {
-          delay: 500,
-          name: `bitpay`,
-        },
-      })
-    } catch (bitpayError) {
-      console.log('BitPay broadcastTx error', bitpayError)
-      if (onBroadcastError instanceof Function) {
-        if (onBroadcastError(bitpayError)) reject()
-      }
-    }
-    if (answer && answer.txid) {
-      resolve({ txid: answer.txid })
-      return
-    }
-    if (!answer || !answer.txid) {
-      // use blockcryper
-      try {
-        const bcAnswer : any | boolean = await apiLooper.post(apiBlocyper || getBlockcypher(NETWORK), `/txs/push`, {
-          body: {
-            tx: txRaw,
-          },
-          reportErrors: (error) => {
-            if (error
-              && error.res
-              && error.res.res
-              && error.res.res.statusMessage
-              && error.res.res.statusMessage === `Conflict`
-            ) {
-              reject(`Conflict`)
-              return false
-            } else {
-              if (error
-                && error.res
-                && error.res.body
-                && error.res.body.error
-              ) {
-                reject(error.res.body.error)
-                return false
-              }
-            }
-            return true
-          },
-          inQuery: {
-            delay: 500,
-            name: `blocyper`,
-          },
-        })
-        if (bcAnswer
-          && bcAnswer.tx
-          && bcAnswer.tx.hash) {
-          resolve({
-            txid: bcAnswer.tx.hash,
-          })
-        } else {
-          reject(`Cant decode answer`)
+  let answer
+  try {
+    answer = await apiLooper.post(apiBitpay || getBitpay(NETWORK), '/tx/send', {
+      body: { rawTx: txRaw },
+      inQuery: { delay: 500, name: 'bitpay' },
+    })
+  } catch (error) {
+    if (onBroadcastError?.(error)) throw error
+  }
+  if (answer?.txid) return { txid: requireTransactionId(answer.txid) }
+
+  // The fallback submits the same bytes. An explicit stop or conflict is terminal.
+  try {
+    const fallback: any = await apiLooper.post(apiBlocyper || getBlockcypher(NETWORK), '/txs/push', {
+      body: { tx: txRaw },
+      reportErrors: (error, _resolve, reject) => {
+        if (error?.res?.res?.statusMessage === 'Conflict') {
+          // UTXOBlockchain waits for an existing transaction on this signal.
+          reject('Conflict')
+          return false
         }
-      } catch (blocyperError) {
-        if (onBroadcastError instanceof Function) {
-          if (onBroadcastError(blocyperError)) reject(``)
-        } else {
-          reject(``)
+        if (error?.res?.body?.error) {
+          reject(error.res.body.error)
+          return false
         }
-      }
-    }
-  })
+        return true
+      },
+      inQuery: { delay: 500, name: 'blocyper' },
+    })
+    return { txid: requireTransactionId(fallback?.tx?.hash) }
+  } catch (error) {
+    onBroadcastError?.(error)
+    throw error
+  }
 }
 
 /*
@@ -967,6 +907,7 @@ const prepareFees = async ({
   to,
   NETWORK,
 }) => {
+  const fundValue = toSatoshis(amount)
   let feeFromAmount: number | BigNumber = new BigNumber(0)
 
   if (serviceFee) {
@@ -985,10 +926,10 @@ const prepareFees = async ({
 
   }
   feeFromAmount = feeFromAmount.toNumber()
-  try {
-    feeValue = feeValue ?
-      new BigNumber(feeValue).multipliedBy(1e8).toNumber() :
-      await estimateFeeValue({
+  if (!Number.isSafeInteger(feeFromAmount) || feeFromAmount < 0) throw new RangeError('Invalid service fee')
+
+  const networkFee = feeValue == null
+    ? Number(await estimateFeeValue({
         inSatoshis: true,
         speed,
         method,
@@ -996,40 +937,31 @@ const prepareFees = async ({
         toAddress: to,
         amount,
         serviceFee,
-      })
-  } catch (eFee) {
-    return { message: `Fail estimate fee ` + eFee.message }
+      }))
+    : toSatoshis(feeValue)
+  const required = fundValue + networkFee + feeFromAmount
+  if (!Number.isSafeInteger(networkFee) || networkFee <= 0 || !Number.isSafeInteger(required)) {
+    throw new RangeError('Invalid transaction fee or total')
   }
 
-  let unspents = []
-  try {
-    //@ts-ignore: strictNullChecks
-    unspents = await fetchUnspents({address: from, NETWORK})
-  } catch (eUnspents) {
-    return { message: `Fail fetch unspents `+ eUnspents.message}
+  const available = await fetchUnspents({ address: from, NETWORK }).catch(cause => {
+    throw new Error('Failed to fetch BTC inputs', { cause })
+  })
+  const unspents = await prepareUnspents({ unspents: available, amount: new BigNumber(required).shiftedBy(-8) })
+  const total = unspents.reduce((sum, input) => sum + input.satoshis, 0)
+  if (!Number.isSafeInteger(total) || total < required) throw new Error('Insufficient funds including fees')
+
+  return { fundValue, skipValue: total - required, feeFromAmount, unspents }
+}
+
+const readPreviousTransaction = async (txId: string, NETWORK: string) => {
+  const hex = await fetchTxRaw({ txId, cacheResponse: 5000, NETWORK }).catch(cause => {
+    throw new Error('Failed to read the previous BTC transaction', { cause })
+  })
+  if (!isTransactionHex(hex)) {
+    throw new Error('Invalid previous transaction data')
   }
-
-  const toAmount = amount
-  amount = new BigNumber(amount).multipliedBy(1e8).plus(feeValue).plus(feeFromAmount).multipliedBy(1e-8).toNumber()
-
-  try {
-    //@ts-ignore: strictNullChecks
-    unspents = await prepareUnspents({ unspents, amount })
-  } catch (eUnspents) {
-    return { message: `Fail prepare unspents `+ eUnspents.message}
-  }
-
-  const fundValue = new BigNumber(toAmount).multipliedBy(1e8).integerValue().toNumber()
-
-  const totalUnspent = unspents.reduce((summ, { satoshis }) => summ + satoshis, 0)
-  const skipValue = totalUnspent - fundValue - feeValue - feeFromAmount
-
-  return {
-    fundValue,
-    skipValue,
-    feeFromAmount,
-    unspents,
-  }
+  return Buffer.from(hex, 'hex')
 }
 
 const prepareRawTx = async (params) => {
@@ -1070,59 +1002,27 @@ const prepareRawTx = async (params) => {
 
   const keyPair = bitcoin.ECPair.fromWIF(privateKey, network)
 
-  const hasOneSignature = !['send_2fa', 'send_multisig'].includes(method)
-
-  if (hasOneSignature) {
-    for (let i = 0; i < unspents.length; i++) {
-      const { txid, vout } = unspents[i]
-      let rawTx = ''
-
-      try {
-        rawTx = await fetchTxRaw({ txId: txid, cacheResponse: 5000, NETWORK })
-      } catch (eFetchTxRaw) {
-        return { message: `Fail fetch tx raw `+ txid + `(`+eFetchTxRaw.message+`)` }
-      }
-
-      psbt.addInput({
-        hash: txid,
-        index: vout,
-        nonWitnessUtxo: Buffer.from(rawTx, 'hex'),
-      })
-    }
-
-    psbt.signAllInputs(keyPair)
-    psbt.finalizeAllInputs()
-
-    return psbt.extractTransaction().toHex();
-  }
-
-  const p2ms = bitcoin.payments.p2ms({
+  const multisig = method === 'send_2fa' || method === 'send_multisig'
+  const script = multisig ? bitcoin.payments.p2ms({
     m: 2,
     n: publicKeys.length,
-    pubkeys: publicKeys.map((key) => Buffer.from(key)),
+    pubkeys: publicKeys.map(key => Buffer.from(key)),
     network,
-  })
+  }) : undefined
 
-  for (let i = 0; i < unspents.length; i++) {
-    const { txid, vout } = unspents[i]
-    let rawTx = ''
-
-    try {
-      rawTx = await fetchTxRaw({ txId: txid, cacheResponse: 5000, NETWORK })
-    } catch (eFetchTxRaw) {
-      return { message: `Fail fetch tx raw `+ txid + `(`+eFetchTxRaw.message+`)` }
-    }
-
+  for (const { txid, vout } of unspents) {
     psbt.addInput({
       hash: txid,
       index: vout,
-      redeemScript: p2ms.output,
-      nonWitnessUtxo: Buffer.from(rawTx, 'hex'),
+      ...(script ? { redeemScript: script.output } : {}),
+      nonWitnessUtxo: await readPreviousTransaction(txid, NETWORK),
     })
   }
-
   psbt.signAllInputs(keyPair)
-  return psbt.toHex()
+  if (multisig) return psbt.toHex()
+
+  psbt.finalizeAllInputs()
+  return psbt.extractTransaction().toHex()
 }
 
 export default {
