@@ -99,7 +99,7 @@ test('a decreased allowance requires a new user action instead of creating or ap
   read.mockResolvedValueOnce('0').mockResolvedValueOnce('2')
   await act(async () => { await form().approve() })
   expect(approve).toHaveBeenCalledTimes(1)
-  expect(approve).toHaveBeenCalledWith({ name: '{eth}a', to: '0x' + 'c'.repeat(40), amount: '2' })
+  expect(approve).toHaveBeenCalledWith({ from: owner, name: '{eth}a', to: '0x' + 'c'.repeat(40), amount: '2' })
   expect(form().blockCreation).toBe(false)
   expect(create).not.toHaveBeenCalled()
 })

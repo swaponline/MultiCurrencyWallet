@@ -83,7 +83,7 @@ test.each([
 test('the second liquidity approval is for the received amount and its own token', async () => {
   show({ sourceAction: Actions.AddLiquidity }, { needApproveB: true })
   await act(async () => { await button().onClick() })
-  expect(actions.erc20.approve).toHaveBeenCalledWith({ name: '{eth}b', amount: '3', to: 'router' })
+  expect(actions.erc20.approve).toHaveBeenCalledWith({ from: 'owner', name: '{eth}b', amount: '3', to: 'router' })
   expect(source.addLiquidityCallback).not.toHaveBeenCalled()
 })
 

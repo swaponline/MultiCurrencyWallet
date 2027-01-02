@@ -1,5 +1,6 @@
 import Web3 from 'web3'
 import { sameAddress } from 'common/domain/walletSelection'
+import { isSuccessfulReceipt } from 'common/domain/transactionReceipt'
 import { BigNumber } from 'bignumber.js'
 import { getState } from 'redux/core'
 import actions from 'redux/actions'
@@ -395,8 +396,8 @@ class EthLikeAction {
     || (typeof limit === 'string' && limit.match(/^0x[0-9a-f]+$/i))
   )
 
-  private requireSender(address: string, requested?: string) {
-    const connected = metamask.isConnected()
+  private requireSender(address: string, connected: boolean, requested?: string) {
+    if (connected !== metamask.isConnected()) throw new Error('Sender changed')
     const active = connected ? metamask.getAddress() : getState().user[this.tickerKey + 'Data']?.address
     const wallet = actions.core.getWallet({ currency: this.ticker, address, connected })
     if (!wallet || !!wallet.isMetamask !== connected || !sameAddress(wallet.address, address) ||
@@ -405,6 +406,14 @@ class EthLikeAction {
       throw new Error('Sender or network changed')
     }
     return wallet
+  }
+
+  private async signLocal(web3, address: string, data) {
+    const privateKey = this.getPrivateKeyByAddress(address)
+    if (!privateKey) throw new Error('Missing local signer')
+    const signed = await web3.eth.accounts.signTransaction(data, privateKey)
+    if (!signed?.rawTransaction) throw new Error('Missing signed transaction')
+    return signed.rawTransaction
   }
 
   send = async (params): Promise<{ transactionHash: string } | number | Error> => {
@@ -421,7 +430,8 @@ class EthLikeAction {
     let { gasPrice } = params
 
     const Web3 = this.getCurrentWeb3()
-    const ownerAddress = metamask.isConnected() ? metamask.getAddress() : getState().user[`${this.tickerKey}Data`].address
+    const connected = metamask.isConnected()
+    const ownerAddress = connected ? metamask.getAddress() : getState().user[this.tickerKey + 'Data'].address
     const recipientIsContract = await this.isContract(to)
 
     gasPrice = gasPrice || (await ethLikeHelper[this.tickerKey].estimateGasPrice({ speed }))
@@ -460,12 +470,10 @@ class EthLikeAction {
       return new BigNumber(txData.gas).multipliedBy(txData.gasPrice).toNumber()
     }
 
-    const walletData = this.requireSender(ownerAddress, params.from)
+    const walletData = this.requireSender(ownerAddress, connected, params.from)
     if (!walletData.isMetamask) {
-      const privateKey = this.getPrivateKeyByAddress(ownerAddress)
-      const signedData = await Web3.eth.accounts.signTransaction(txData, privateKey)
-
-      txData = signedData.rawTransaction
+      txData = await this.signLocal(Web3, ownerAddress, txData)
+      this.requireSender(ownerAddress, false, params.from)
       sendMethod = Web3.eth.sendSignedTransaction
     }
 
@@ -482,6 +490,7 @@ class EthLikeAction {
           }
         })
         .on('receipt', (receipt) => {
+          if (!isSuccessfulReceipt(receipt)) return rej(new Error('Transaction was not confirmed'))
           if (waitReceipt) res(receipt)
 
           if (this.adminFeeObj && !walletData.isMetamask) {
@@ -490,7 +499,7 @@ class EthLikeAction {
               amount,
               gasPrice,
               defaultGasLimit,
-            })
+            }).catch(error => this.reportError(error, 'Admin fee transfer'))
           }
         })
         .on('error', (error) => rej(error))
@@ -548,36 +557,36 @@ class EthLikeAction {
 
   sendReadyTransaction = async (params) => {
     const { waitReceipt = false, toAdmin = false } = params
-    let { data } = params
+    if (!params.data) throw new Error('Missing transaction')
+    let data = { ...params.data }
 
     const Web3 = this.getCurrentWeb3()
-    const ownerAddress = metamask.isConnected()
+    const connected = metamask.isConnected()
+    if (toAdmin && connected) throw new Error('Sender changed')
+    const ownerAddress = connected
       ? metamask.getAddress()
       : getState().user[`${this.tickerKey}Data`].address
 
     let sendMethod = Web3.eth.sendTransaction
 
-    const walletData = this.requireSender(ownerAddress, data.from)
+    const walletData = this.requireSender(ownerAddress, connected, data.from)
     if (data.chainId !== undefined && Number(data.chainId) !== Number(this.chainId)) {
       throw new Error('Wrong transaction network')
     }
+    if (data.from === undefined) data.from = ownerAddress
     if (!walletData.isMetamask) {
-      const privateKey = this.getPrivateKeyByAddress(ownerAddress)
-      const signedData = await Web3.eth.accounts.signTransaction(data, privateKey)
-
-      data = signedData.rawTransaction
+      data = await this.signLocal(Web3, ownerAddress, data)
+      this.requireSender(ownerAddress, false)
       sendMethod = Web3.eth.sendSignedTransaction
     }
 
     return new Promise((res, rej) => {
       sendMethod(data)
         .on('receipt', (receipt) => {
+          if (!isSuccessfulReceipt(receipt)) return rej(new Error('Transaction was not confirmed'))
           if (waitReceipt) res(receipt)
         })
         .on('transactionHash', (hash) => {
-          console.group('%c tx hash', 'color: green;')
-          console.log(hash)
-          console.groupEnd()
           if (!toAdmin && !waitReceipt) {
             reducers.transactions.addTransactionToQueue({
               networkCoin: this.ticker,

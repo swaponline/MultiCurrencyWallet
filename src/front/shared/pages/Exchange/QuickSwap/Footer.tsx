@@ -127,6 +127,7 @@ function Footer(props: FooterProps) {
 
     try {
       const transactionHash = await actions[wallet.standard].approve({
+        from: wallet.address,
         to: approvalTarget,
         name: wallet.tokenKey,
         amount,

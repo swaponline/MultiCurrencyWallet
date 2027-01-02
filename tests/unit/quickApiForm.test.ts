@@ -226,7 +226,7 @@ test('the allowance check and one approval use the same spender, including on do
   const submit = button().onClick
   await act(async () => { await Promise.all([submit(), submit()]) })
   expect(approve).toHaveBeenCalledTimes(1)
-  expect(approve).toHaveBeenCalledWith({ name: '{eth}a', amount: '2', to: allowance.mock.calls[0][0].spender })
+  expect(approve).toHaveBeenCalledWith({ from: owner, name: '{eth}a', amount: '2', to: allowance.mock.calls[0][0].spender })
   expect(input().parentState.needApproveA).toBe(false)
   expect(send).not.toHaveBeenCalled()
 })
