@@ -7,7 +7,7 @@ import CSSModules from 'react-css-modules'
 import getCoinInfo from 'common/coins/getCoinInfo'
 import utils from 'common/utils'
 import erc20Like from 'helpers/erc20Like'
-import { EVM_COIN_ADDRESS, ZERO_ADDRESS } from 'common/helpers/constants/ADDRESSES'
+import { EVM_COIN_ADDRESS } from 'common/helpers/constants/ADDRESSES'
 import {
   apiLooper,
   externalConfig,
@@ -16,14 +16,14 @@ import {
   metamask,
   links,
   user,
-  cacheStorageGet,
-  cacheStorageSet,
   quickswap,
 } from 'helpers'
 import { localisedUrl } from 'helpers/locale'
 import actions from 'redux/actions'
 import Link from 'local_modules/sw-valuelink'
 import { createLatestRead } from 'common/helpers/latestRead'
+import { createPairLookup } from './liquidityPair'
+import { readSourceQuote } from './sourceQuote'
 import { buildApiSwapParams, estimateApiSwapData } from './swapApi'
 import {
   ComponentState,
@@ -72,6 +72,10 @@ import config from 'helpers/externalConfig'
 class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   private closed = false
   private readonly reads = createLatestRead()
+  private readonly lookupPair = createPairLookup({
+    pair: query => actions.uniswap.getPairAddress(query),
+    pools: query => actions.uniswap.getPoolAddressV3All(query),
+  })
 
   constructor(props) {
     super(props)
@@ -219,10 +223,9 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
   setUseUniSwapV3(useV3) {
     this.setState(() => ({
       useUniSwapV3: useV3,
-    }), () => {
-      console.log('>>>> switch uniswap - update pair address')
-      this.updateCurrentPairAddress()
-    })
+      receivedAmount: '',
+      currentLiquidityPair: null,
+    }), this.onInputDataChange)
   }
   
   componentDidMount() {
@@ -290,6 +293,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     }
 
     if (needFullUpdate) {
+      this.reads.cancel()
       const {
         currentCurrencies,
         receivedList,
@@ -319,7 +323,11 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
           ],
         fromWallet,
         toWallet,
-      }))
+        currentLiquidityPair: null,
+        receivedAmount: '',
+        swapData: undefined,
+        isPending: false,
+      }), this.onInputDataChange)
     }
   }
 
@@ -424,9 +432,7 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
       () => ({
         network,
       }),
-      async () => {
-        await this.updateCurrentPairAddress()
-      },
+      this.onInputDataChange,
     )
   }
 
@@ -545,22 +551,16 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     }
 
     if (activeSection === Sections.Source) {
-      this.setState({ error: null })
-      const { sourceAction, spendedAmount } = this.state
-      return this.reads.run(async current => {
-        await this.updateCurrentPairAddress()
-        if (!current()) return
-        const needApproveA = await this.needsApproval(fromWallet, spendedAmount)
-        if (!current()) return
-        if (sourceAction !== Actions.AddLiquidity && this.state.currentLiquidityPair) this.resetSwapData()
-        await this.processingSourceActions()
-        if (!current()) return
-        const needApproveB = sourceAction === Actions.AddLiquidity
-          && await this.needsApproval(toWallet, this.state.receivedAmount)
-        return { needApproveA, needApproveB }
-      }, result => {
-        if (result) this.setState(result)
-      }, this.reportError)
+      this.setState({ error: null, isPending: true, swapData: undefined, blockReason: undefined })
+      return this.reads.run(this.loadSourceQuote, result => {
+        if (result) this.setState({ ...result, isPending: false })
+      }, error => {
+        this.setState({
+          currentLiquidityPair: null, uniV3PoolsByFee: [], uniV3ActivePoolFee: 0,
+          receivedAmount: '', isWrapUnwrap: false, needApproveA: false, needApproveB: false,
+        })
+        this.reportError(error)
+      })
     }
 
     if (activeSection === Sections.Aggregator) {
@@ -732,193 +732,48 @@ class QuickSwap extends PureComponent<IUniversalObj, ComponentState> {
     return config && config.UNISWAP_V3_CONTRACTS && config.UNISWAP_V3_CONTRACTS[network.networkVersion]
   }
 
-  isWrappedToken = (tokenAddress) => {
-    const { network: { networkVersion: chainId } } = this.state
-    return actions.uniswap.isWrappedToken({
-      chainId,
-      tokenAddress,
-    })
-  }
-  isNativeToken = (tokenAddress) => (tokenAddress == EVM_COIN_ADDRESS) ? true : false
-
-  updateCurrentPairAddress = async () => {
-    const { network, baseChainWallet, fromWallet, toWallet, useUniSwapV3 } = this.state
-    const tokenA = fromWallet?.contractAddress || EVM_COIN_ADDRESS
-    const tokenB = toWallet?.contractAddress || EVM_COIN_ADDRESS
-
-    const isWrappedTokenA = this.isWrappedToken(tokenA)
-    const isWrappedTokenB = this.isWrappedToken(tokenB)
-    const isNativeTokenA = this.isNativeToken(tokenA)
-    const isNativeTokenB = this.isNativeToken(tokenB)
-
-    console.log('>>>> UPDATE CURRENT PAIR ADDRESS', tokenA, tokenB, isWrappedTokenA, isWrappedTokenB, isNativeTokenA, isNativeTokenB)
-
-    if ((isWrappedTokenA && isNativeTokenB) || (isWrappedTokenB && isNativeTokenA)) {
-      this.setState({
-        isWrapUnwrap: true,
-        isWrappedTokenA,
-        isWrappedTokenB,
-        isNativeTokenA,
-        isNativeTokenB,
-        uniV3PoolsByFee: [],
-        uniV3ActivePoolFee: 0,
-        currentLiquidityPair: null,
-        blockReason: undefined
-      })
-      return
-    } else {
-      this.setState({
-        isWrapUnwrap: false,
-        isWrappedTokenA,
-        isWrappedTokenB,
-        isNativeTokenA,
-        isNativeTokenB,
-      })
-    }
-    const hasUniSwapV3 = this.getHasUniSwapV3()
-    
-    let pairAddress = (useUniSwapV3 && hasUniSwapV3) ? false : cacheStorageGet(
-      'quickswapLiquidityPair',
-      `${externalConfig.entry}_${tokenA}_${tokenB}_${(useUniSwapV3 && hasUniSwapV3) ? 'V3' : 'V2'}`,
-    )
-
-    if (!pairAddress) {
-      pairAddress = await actions.uniswap[(useUniSwapV3 && hasUniSwapV3) ? 'getPoolAddressV3All' : 'getPairAddress']({
-        baseCurrency: baseChainWallet.currency,
-        chainId: network.networkVersion,
-        factoryAddress: LIQUIDITY_SOURCE_DATA[network.networkVersion]?.factory,
-        tokenA,
-        tokenB,
-      })
-      let newFee = 0
-      if (useUniSwapV3 && hasUniSwapV3) {
-        if (pairAddress.length) {
-          // check exists pool for active fee
-          const { uniV3ActivePoolFee } = this.state
-          const existsCurrenctFeePool = pairAddress.filter(({ fee }) => {
-            return (fee == uniV3ActivePoolFee)
-          })
-          const _pairAddress = pairAddress
-          pairAddress = (existsCurrenctFeePool.length > 0) ? existsCurrenctFeePool[0].address : pairAddress[0].address
-          this.setState(() => ({
-            uniV3PoolsByFee: _pairAddress,
-            uniV3ActivePoolFee: (existsCurrenctFeePool.length > 0) ? existsCurrenctFeePool[0].fee: _pairAddress[0].fee
-          }))
-          newFee = (existsCurrenctFeePool.length > 0) ? existsCurrenctFeePool[0].fee : _pairAddress[0].fee
-        } else {
-          pairAddress = ZERO_ADDRESS
-          this.setState(() => ({
-            uniV3PoolsByFee: [],
-            uniV3ActivePoolFee: 0,
-          }))
-        }
-      }
-      const SECONDS = 15
-
-      cacheStorageSet(
-        'quickswapLiquidityPair',
-        `${externalConfig.entry}_${tokenA}_${tokenB}_${(useUniSwapV3 && hasUniSwapV3) ? 'V3' : 'V2'}`,
-        pairAddress,
-        SECONDS,
-      )
-    } else {
-      console.log('>>>> USE CACHE')
-    }
-
-    const noLiquidityPair = pairAddress === ZERO_ADDRESS
-
-    this.setState(() => ({
-      currentLiquidityPair: noLiquidityPair ? null : pairAddress,
-      blockReason: noLiquidityPair ? BlockReasons.PairDoesNotExist : undefined,
-    }))
-  }
-
-  processingSourceActions = async () => {
-    const { sourceAction, currentLiquidityPair, spendedAmount, isWrapUnwrap } = this.state
-
-    if (isWrapUnwrap) {
-      this.setState({
-        receivedAmount: spendedAmount,
-      })
-      return
-    }
-    if (!currentLiquidityPair || !spendedAmount) return
-
-    switch (sourceAction) {
-      case Actions.Swap:
-        await this.fetchAmountOut()
-        break
-      case Actions.AddLiquidity:
-        await this.fetchLiquidityData()
-    }
-  }
-
-  fetchAmountOut = async () => {
+  private loadSourceQuote = async (current: () => boolean) => {
     const {
-      network,
-      baseChainWallet,
-      spendedAmount,
-      fromWallet,
-      toWallet,
-      useUniSwapV3,
-      uniV3ActivePoolFee,
+      network, baseChainWallet, fromWallet, toWallet, useUniSwapV3, uniV3ActivePoolFee,
+      spendedAmount, receivedAmount, sourceAction,
     } = this.state
-
-    const tokenA = fromWallet.contractAddress ?? EVM_COIN_ADDRESS
-    const tokenB = toWallet.contractAddress ?? EVM_COIN_ADDRESS
-
-    this.setPending(true)
-
-    const hasUniSwapV3 = this.getHasUniSwapV3()
-    
-    try {
-      const amountOut = await actions.uniswap[(hasUniSwapV3 && useUniSwapV3) ? 'getAmountOutV3' : 'getAmountOut']({
-        routerAddress: LIQUIDITY_SOURCE_DATA[network.networkVersion]?.router,
-        baseCurrency: baseChainWallet.currency,
-        chainId: network.networkVersion,
-        tokenA,
-        tokenADecimals: fromWallet.decimals ?? COIN_DECIMALS,
-        amountIn: spendedAmount,
-        tokenB,
-        tokenBDecimals: toWallet.decimals ?? COIN_DECIMALS,
-        fee: uniV3ActivePoolFee,
-      })
-
-      this.setState(() => ({
-        receivedAmount: amountOut,
-      }))
-    } catch (error) {
-      this.reportError(error)
-    } finally {
-      this.setPending(false)
-    }
-  }
-
-  fetchLiquidityData = async () => {
-    const { network, spendedAmount, baseChainWallet, currentLiquidityPair, fromWallet, toWallet } = this.state
-
-    this.setPending(true)
-
-    try {
-      const result = await actions.uniswap.getLiquidityAmountForAssetB({
-        chainId: network.networkVersion,
-        pairAddress: currentLiquidityPair,
-        routerAddress: LIQUIDITY_SOURCE_DATA[network.networkVersion]?.router,
-        baseCurrency: baseChainWallet.currency,
-        tokenA: fromWallet.contractAddress ?? EVM_COIN_ADDRESS,
-        amountADesired: spendedAmount,
-        tokenADecimals: fromWallet.decimals ?? COIN_DECIMALS,
-        tokenBDecimals: toWallet.decimals ?? COIN_DECIMALS,
-      })
-
-      this.setState(() => ({
-        receivedAmount: result,
-      }))
-    } catch (error) {
-      this.reportError(error)
+    const chainId = network.networkVersion
+    const tokenA = fromWallet.contractAddress || EVM_COIN_ADDRESS
+    const tokenB = toWallet.contractAddress || EVM_COIN_ADDRESS
+    const isWrappedTokenA = actions.uniswap.isWrappedToken({ chainId, tokenAddress: tokenA })
+    const isWrappedTokenB = actions.uniswap.isWrappedToken({ chainId, tokenAddress: tokenB })
+    const isNativeTokenA = tokenA === EVM_COIN_ADDRESS
+    const isNativeTokenB = tokenB === EVM_COIN_ADDRESS
+    const wrap = (isWrappedTokenA && isNativeTokenB) || (isWrappedTokenB && isNativeTokenA)
+    const v3 = useUniSwapV3 && !!this.getHasUniSwapV3()
+    const source = LIQUIDITY_SOURCE_DATA[chainId]
+    const baseCurrency = baseChainWallet.currency
+    const amounts = {
+      baseCurrency, chainId, tokenA, routerAddress: source?.router,
+      tokenADecimals: fromWallet.decimals ?? COIN_DECIMALS,
+      tokenBDecimals: toWallet.decimals ?? COIN_DECIMALS,
     }
 
-    this.setPending(false)
+    const quote = await readSourceQuote({
+      action: sourceAction, spend: spendedAmount, receive: receivedAmount, wrap,
+    }, {
+      pair: () => this.lookupPair(
+        { baseCurrency, chainId, tokenA, tokenB, factoryAddress: source?.factory },
+        v3 ? uniV3ActivePoolFee : undefined,
+        current,
+      ),
+      swap: fee => actions.uniswap[v3 ? 'getAmountOutV3' : 'getAmountOut']({
+        ...amounts, tokenB, fee, amountIn: spendedAmount,
+      }),
+      liquidity: pairAddress => actions.uniswap.getLiquidityAmountForAssetB({
+        ...amounts, pairAddress, amountADesired: spendedAmount,
+      }),
+      approveA: () => this.needsApproval(fromWallet, spendedAmount),
+      approveB: amount => this.needsApproval(toWallet, amount),
+    }, current)
+
+    if (!quote || !current()) return
+    return { ...quote, isWrapUnwrap: wrap, isWrappedTokenA, isWrappedTokenB, isNativeTokenA, isNativeTokenB }
   }
 
   private cancelInputRead = () => {

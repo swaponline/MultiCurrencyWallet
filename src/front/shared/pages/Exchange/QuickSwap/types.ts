@@ -1,3 +1,5 @@
+import type { Pool } from './liquidityPair'
+
 export type CurrencyMenuItem = {
   name: string
   title: string
@@ -102,7 +104,7 @@ export type ComponentState = SwapInfo & {
   zeroxApiKey: string
   
   useUniSwapV3: boolean
-  uniV3PoolsByFee: any[]
+  uniV3PoolsByFee: Pool[]
   uniV3ActivePoolFee: number
   // Wrap/Unwrap
   isWrapUnwrap: boolean
