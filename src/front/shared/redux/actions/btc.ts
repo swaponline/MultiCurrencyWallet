@@ -1,3 +1,4 @@
+import { transactionId as getTx } from 'common/domain/utxoTransfer'
 import { walletReader } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
@@ -120,19 +121,6 @@ const login = (
 
 
 const getTxRouter = (txId) => `/btc/tx/${txId}`
-
-const getTx = (txRaw) => {
-  if (txRaw
-    && txRaw.getId
-    //@ts-ignore
-    && txRaw.getId instanceof 'function'
-  ) {
-    return txRaw.getId()
-  } else {
-    return txRaw
-  }
-}
-
 
 const getLinkToInfo = (tx) => {
 
@@ -322,98 +310,33 @@ const addressIsCorrect = (address) => {
 }
 
 
-const send = (params) => {
-  const {
-    from,
-    to,
-    amount,
-    feeValue,
-    speed, 
-    serviceFee = hasAdminFee,
-  } = params
-
-  return new Promise(async (ready, reject) => {
-    try {
-      let privateKey = null
-      try {
-        privateKey = getPrivateKeyByAddress(from)
-      } catch (ePrivateKey) {
-        reject({ message: `Fail get data for send address` + ePrivateKey.message })
-      }
-
-      let preparedFees
-
-      try {
-        preparedFees = await bitcoinUtils.prepareFees({
-          amount,
-          serviceFee,
-          feeValue,
-          speed,
-          from,
-          to,
-          NETWORK
-        })
-      } catch (prepareFeesError) {
-        reject({ message: `Fail prepare fees: ${prepareFeesError.message}` })
-      }
-      const {
-        fundValue,
-        skipValue,
-        feeFromAmount,
-        unspents,
-      } = preparedFees
-
-      let rawTx
-      try {
-        rawTx = await bitcoinUtils.prepareRawTx({
-          from,
-          to,
-          fundValue,
-          skipValue,
-          serviceFee,
-          feeFromAmount,
-          unspents,
-          privateKey,
-          network: btc.network,
-          NETWORK
-        })
-      } catch (prepareRawTxError) {
-        reject({ message: `Fail prepare raw tx: ${prepareRawTxError.message}` })
-      }
-
-      try {
-        const broadcastAnswer = await broadcastTx(rawTx)
-
-        const { txid } = broadcastAnswer
-        ready(txid)
-      } catch (eBroadcast) {
-        reject({ message: `Fail broadcast TX: `+eBroadcast })
-      }
-    } catch (error) {
-      console.log('Actions - btc - send: ', error)
-      reject(error)
-    }
-  })
-}
-
-const sendTransaction = async ({ to, amount }) => {
-  // from main btc wallet
-
-  const { user: { btcData: { address } } } = getState()
-
-  if (false) { // fake tx - turboswaps debug
-    const txHash = '1324154f6086b6b137be8763f43096cacd5450f9561da061161638ed68ce39c3'
-    return txHash
+const send = async (params): Promise<string> => {
+  const { from, to, amount, feeValue, speed, serviceFee = hasAdminFee } = params
+  const requireSender = () => {
+    const key = from && getPrivateKeyByAddress(from)
+    if (!key) throw new Error('BTC sender is unavailable')
+    return key
   }
 
-  const txHash = await send({
-    from: address,
+  requireSender()
+  const fees = await bitcoinUtils.prepareFees({ amount, serviceFee, feeValue, speed, from, to, NETWORK })
+  const rawTx = await bitcoinUtils.prepareRawTx({
+    ...fees,
+    from,
     to,
-    amount,
-    speed: 'fast',
+    serviceFee,
+    privateKey: requireSender(),
+    network: btc.network,
+    NETWORK,
   })
+  requireSender()
+  const { txid } = await broadcastTx(rawTx)
+  return txid
+}
 
-  return txHash
+const sendTransaction = ({ to, amount }) => {
+  const { user: { btcData: { address } } } = getState()
+  return send({ from: address, to, amount, speed: 'fast' })
 }
 
 const prepareUnspents = ({ amount, unspents }) => bitcoinUtils.prepareUnspents({
