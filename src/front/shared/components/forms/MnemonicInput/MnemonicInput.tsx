@@ -1,8 +1,7 @@
 import React, { Component, RefObject } from 'react'
-import cssModules from 'react-css-modules'
-import styles from './MnemonicInput.css'
+import './MnemonicInput.css'
 
-import { FormattedMessage, injectIntl, defineMessages } from 'react-intl'
+import { injectIntl, defineMessages } from 'react-intl'
 import { isMobile } from 'react-device-detect'
 
 import * as bip39 from 'bip39'
@@ -22,7 +21,7 @@ const langLabels = defineMessages({
 })
 
 type MnemonicInputProps = {
-  onChange: (string) => void
+  onChange: (value: string) => void
   fullWidth?: boolean
   autoFill?: boolean
   intl?: { [key: string]: any }
@@ -37,10 +36,8 @@ type MnemonicInputState = {
   suggestions: Tags
   tags: Tags
   isPlaceholderVisible: boolean
-  busy?: boolean
 }
 
-@cssModules(styles, { allowMultiple: true })
 class MnemonicInput extends Component<MnemonicInputProps, MnemonicInputState> {
   /* 
   * This phrase just for test
@@ -99,7 +96,7 @@ class MnemonicInput extends Component<MnemonicInputProps, MnemonicInputState> {
 
     const mnemonic = words.join(` `)
 
-    if (onChange instanceof Function) {
+    if (typeof onChange === 'function') {
       onChange(mnemonic)
     }
   }
@@ -132,26 +129,16 @@ class MnemonicInput extends Component<MnemonicInputProps, MnemonicInputState> {
     this.setState({ tags }, this.onChangeCallback )
   }
 
-  onInput = (query) => {
-    const allowedСhars = /[A-Za-z]/
-    const isPasteWords = query.trim().split(/\s+/g)
+  onInput = (query: string) => {
+    // ReactTags already filters the local word list as the user types.
+    const words = query.trim().split(/\s+/)
+    if (words.length !== 12 || !/[a-z]/i.test(query)) return
 
-    if (query.match(allowedСhars) === null) {
-      return null
-    } else if (isPasteWords.length === 12) {
-      /* This pasted of phrase */
-      const tags = isPasteWords.map((name, id) => { return { id, name } })
-      this.setState({ tags }, () => {
-        this.reactTags.current.clearInput()
-        this.onChangeCallback()
-      })
-    } else if (!this.state.busy) {
-      this.setState({ busy: true })
-
-      return fetch(`query=${query}`).then((result) => {
-        this.setState({ busy: false })
-      })
-    } 
+    const tags = words.map((name, id) => ({ id, name }))
+    this.setState({ tags }, () => {
+      this.reactTags.current.clearInput()
+      this.onChangeCallback()
+    })
   }
 
   render () {
