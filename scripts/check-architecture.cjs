@@ -32,8 +32,9 @@ function violations(file, source) {
   for (const { fileName: name, pos } of importedFiles) {
     const target = destination(file, name)
     const to = target.split('/')[0]
-    if (!Object.hasOwn(layers, to)) continue
-    const allowed = file.startsWith('common/domain/') ? target.startsWith('common/domain/') : layers[layer].includes(to)
+    const allowed = file.startsWith('common/domain/')
+      ? target.startsWith('common/domain/') || name === 'bignumber.js'
+      : !Object.hasOwn(layers, to) || layers[layer].includes(to)
     if (!allowed) {
       const line = source.slice(0, pos).split('\n').length
       errors.push('src/' + file + ':' + line + ' imports ' + name + ' (' + layer + ' -> ' + to + ')')
