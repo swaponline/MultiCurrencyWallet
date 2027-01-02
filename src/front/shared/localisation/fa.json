@@ -5449,6 +5449,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "بررسی دوباره سقف مجاز برداشت",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "مشکلی پیش آمد. بعدا دوباره تلاش کنید",
     "files": [

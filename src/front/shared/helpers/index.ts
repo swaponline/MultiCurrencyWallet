@@ -23,12 +23,6 @@ import transactions from './transactions'
 import quickswap from './quickswap'
 import { migrate } from './migrations'
 
-import {
-  cacheStorageGet,
-  cacheStorageSet,
-  cacheStorageClear,
-  cacheStorageClearPart,
-} from './cache'
 import lsDataCache from './lsDataCache'
 
 import apiLooper from './apiLooper'
@@ -131,10 +125,6 @@ export {
   externalConfig,
 
   feedback,
-  cacheStorageGet,
-  cacheStorageSet,
-  cacheStorageClear,
-  cacheStorageClearPart,
 
   apiLooper,
 

@@ -5449,6 +5449,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Bestedingslimiet opnieuw controleren",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Er ging iets mis. Probeer het later opnieuw",
     "files": [

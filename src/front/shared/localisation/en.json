@@ -5449,6 +5449,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Retry allowance check",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Something went wrong. Try again later",
     "files": [

@@ -5449,6 +5449,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "إعادة التحقق من حد الإنفاق",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "هناك خطأ ما. حاول مرة أخرى في وقت لاحق",
     "files": [

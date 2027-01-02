@@ -57,14 +57,11 @@ export const initialState: State = {
 }
 
 export const addOrder = (state, { chainId, order }) => {
-  const orders = {
-    ...state.orders,
-    [chainId]: [...state.orders[chainId], order],
-  }
-
+  const current: Order[] = state.orders[chainId] || []
+  if (current.some(item => item.signature.toLowerCase() === order.signature.toLowerCase())) return state
   return {
     ...state,
-    orders,
+    orders: { ...state.orders, [chainId]: [order, ...current] },
   }
 }
 

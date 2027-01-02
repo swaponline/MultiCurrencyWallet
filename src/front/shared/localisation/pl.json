@@ -5453,6 +5453,13 @@
     ]
   },
   {
+    "id": "LimitOrderRetry",
+    "message": "Sprawdź ponownie limit wydatków",
+    "files": [
+      "src/front/shared/components/modals/LimitOrder/ModalForm.tsx"
+    ]
+  },
+  {
     "id": "limitOrderIsNotCreated",
     "message": "Coś poszło nie tak. Spróbuj ponownie później",
     "files": [
