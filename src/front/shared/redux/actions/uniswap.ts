@@ -1,8 +1,8 @@
 import BigNumber from 'bignumber.js'
 import { ethers } from 'ethers'
-import { abi as FactoryV2ABI } from '@uniswap/v2-periphery/build/IUniswapV2Factory.json'
-import { abi as RouterV2ABI } from '@uniswap/v2-periphery/build/IUniswapV2Router02.json'
-import { abi as PairV2ABI } from '@uniswap/v2-periphery/build/IUniswapV2Pair.json'
+import FactoryV2 from '@uniswap/v2-periphery/build/IUniswapV2Factory.json'
+import RouterV2 from '@uniswap/v2-periphery/build/IUniswapV2Router02.json'
+import PairV2 from '@uniswap/v2-periphery/build/IUniswapV2Pair.json'
 import ethLikeHelper from 'helpers/ethLikeHelper'
 import constants from 'common/helpers/constants'
 import utils from 'common/utils'
@@ -10,28 +10,35 @@ import actions from 'redux/actions'
 
 import config from 'helpers/externalConfig'
 
-import { abi as FactoryV3ABI } from '@uniswap/v3-core/artifacts/contracts/interfaces/IUniswapV3Factory.sol/IUniswapV3Factory.json'
-import { abi as QuoterV3ABI } from '@uniswap/v3-periphery/artifacts/contracts/lens/Quoter.sol/Quoter.json'
-import { abi as QuoterV2ABI } from '@uniswap/v3-periphery/artifacts/contracts/lens/QuoterV2.sol/QuoterV2.json'
-import { abi as SwapRouterV3ABI } from '@uniswap/v3-periphery/artifacts/contracts/SwapRouter.sol/SwapRouter.json'
-import { abi as PositionManagerV3ABI } from '@uniswap/v3-periphery/artifacts/contracts/NonfungiblePositionManager.sol/NonfungiblePositionManager.json'
-import { abi as PoolV3ABI } from '@uniswap/v3-core/artifacts/contracts/UniswapV3Pool.sol/UniswapV3Pool.json'
-import { abi as ERC20MetadataABI } from '@uniswap/v3-periphery/artifacts/contracts/interfaces/IERC20Metadata.sol/IERC20Metadata.json'
-import { abi as MulticallABI } from 'common/multicall/abi.json'
+import FactoryV3 from '@uniswap/v3-core/artifacts/contracts/interfaces/IUniswapV3Factory.sol/IUniswapV3Factory.json'
+import QuoterV3 from '@uniswap/v3-periphery/artifacts/contracts/lens/Quoter.sol/Quoter.json'
+import QuoterV2 from '@uniswap/v3-periphery/artifacts/contracts/lens/QuoterV2.sol/QuoterV2.json'
+import SwapRouterV3 from '@uniswap/v3-periphery/artifacts/contracts/SwapRouter.sol/SwapRouter.json'
+import PositionManagerV3 from '@uniswap/v3-periphery/artifacts/contracts/NonfungiblePositionManager.sol/NonfungiblePositionManager.json'
+import PoolV3 from '@uniswap/v3-core/artifacts/contracts/UniswapV3Pool.sol/UniswapV3Pool.json'
+import ERC20Metadata from '@uniswap/v3-periphery/artifacts/contracts/interfaces/IERC20Metadata.sol/IERC20Metadata.json'
+import Multicall from 'common/multicall/abi.json'
 import WrappedCoinAbi from 'common/wrappedcoin/abi.json'
 
 import { Interface as AbiInterface } from '@ethersproject/abi'
 import JSBI from 'jsbi'
 
+const FactoryV3ABI = FactoryV3.abi
+const PoolV3ABI = PoolV3.abi
+const SwapRouterV3ABI = SwapRouterV3.abi
+const PositionManagerV3ABI = PositionManagerV3.abi
+const ERC20MetadataABI = ERC20Metadata.abi
+const MulticallABI = Multicall.abi
+
 const ABIS = {
-  factory: FactoryV2ABI,
-  router: RouterV2ABI,
-  pair: PairV2ABI,
+  factory: FactoryV2.abi,
+  router: RouterV2.abi,
+  pair: PairV2.abi,
 
   factory_v3: FactoryV3ABI,
   pool_v3: PoolV3ABI,
-  quoter_v3: QuoterV3ABI,   // QuoterV1: quoteExactInputSingle(addr,addr,fee,amt,limit)
-  quoter_v3_v2: QuoterV2ABI, // QuoterV2: quoteExactInputSingle({tokenIn,tokenOut,amountIn,fee,sqrtPriceLimitX96})
+  quoter_v3: QuoterV3.abi,   // QuoterV1: quoteExactInputSingle(addr,addr,fee,amt,limit)
+  quoter_v3_v2: QuoterV2.abi, // QuoterV2: quoteExactInputSingle({tokenIn,tokenOut,amountIn,fee,sqrtPriceLimitX96})
   router_v3: SwapRouterV3ABI,
   position_manager_v3: PositionManagerV3ABI,
   
@@ -59,7 +66,7 @@ enum LiquidityMethods {
 }
 
 type GetContractParams = {
-  name: 'factory' | 'router' | 'pair' | 'factory_v3' | 'quoter_v3' | 'quoter_v3_v2' | 'router_v3' | 'position_manager_v3' | 'pool_v3' | 'erc20' | 'multicall' | 'wrapped'
+  name: keyof typeof ABIS
   address: string
   baseCurrency: string
 }

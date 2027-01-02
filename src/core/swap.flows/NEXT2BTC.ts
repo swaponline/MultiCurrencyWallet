@@ -1,5 +1,5 @@
 import debug from 'debug'
-import crypto from 'bitcoinjs-lib/src/crypto' // move to BtcSwap
+import { crypto } from 'bitcoinjs-lib'
 import SwapApp, { constants } from 'swap.app'
 import COIN_DATA from 'swap.app/constants'
 import { Flow, stepsForCoins } from 'swap.swap'

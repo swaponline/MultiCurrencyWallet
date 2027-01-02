@@ -40,6 +40,9 @@ const webpackConfig = {
   },
 
   module: {
+    parser: {
+      javascript: { exportsPresence: 'error' },
+    },
     rules: [
       ...rules,
       {
