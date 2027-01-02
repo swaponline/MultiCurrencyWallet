@@ -9,7 +9,7 @@ import reducers from 'redux/core/reducers'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import EVM_CONTRACTS_ABI from 'common/helpers/constants/EVM_CONTRACTS_ABI'
 import TOKEN_STANDARDS, { EXISTING_STANDARDS } from 'helpers/constants/TOKEN_STANDARDS'
-import ethLikeHelper from 'common/helpers/ethLikeHelper'
+import ethLikeHelper from 'helpers/ethLikeHelper'
 import erc20Like from 'helpers/erc20Like'
 import { apiLooper, constants, cacheStorageGet, cacheStorageSet, feedback } from 'helpers'
 import externalConfig from 'helpers/externalConfig'
@@ -171,6 +171,8 @@ class Erc20LikeAction {
     if(metamask.isConnected() && !metamask.isAvailableNetworkByCurrency(tokenKey)) return
 
     const address = (ownAddress) ? ownAddress : metamask.isConnected() ? metamask.getAddress() : ownerAddress
+    if (!address) return
+
     const balanceInCache = cacheStorageGet('currencyBalances', `token_${tokenKey}_${address}`)
 
     if (balanceInCache !== false) {

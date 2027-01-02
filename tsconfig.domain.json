@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "lib": ["ES2020"],
+    "types": [],
+    "allowJs": false
+  },
+  "include": ["src/common/domain/**/*.ts"]
+}

@@ -5,7 +5,7 @@ import actions from 'redux/actions'
 import reducers from 'redux/core/reducers'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import EVM_CONTRACTS_ABI from 'common/helpers/constants/EVM_CONTRACTS_ABI'
-import ethLikeHelper from 'common/helpers/ethLikeHelper'
+import ethLikeHelper from 'helpers/ethLikeHelper'
 import * as mnemonicUtils from 'common/utils/mnemonic'
 import typeforce from 'swap.app/util/typeforce'
 import externalConfig from 'helpers/externalConfig'
@@ -204,10 +204,13 @@ class EthLikeAction {
     return data.privateKey
   }
 
-  getBalance = (): Promise<number> => {
+  getBalance = (): Promise<number | undefined> => {
     const address = metamask.isEnabled() && metamask.isConnected()
       ? metamask.getAddress()
-      : getState().user[`${this.tickerKey}Data`].address
+      : getState().user[`${this.tickerKey}Data`]?.address
+
+    // QuickSwap can mount before an internal or connected wallet exists.
+    if (!address) return Promise.resolve(undefined)
 
     const balanceInCache = cacheStorageGet('currencyBalances', `${this.tickerKey}_${address}`)
 
