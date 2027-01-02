@@ -1,3 +1,5 @@
+import { testnet } from '../../../common/coins/utxoApi'
+
 export default {
   zeroxSepolia: 'https://sepolia.api.0x.org',
   zeroxMumbai: 'https://mumbai.api.0x.org',
@@ -5,18 +7,9 @@ export default {
   limitOrders: 'https://limit-orders.1inch.exchange/v1.0',
   horizon: 'https://horizon-testnet.stellar.org',
   blocktrail: 'https://api.blocktrail.com/v1/tBTC',
-  bitpay: [
-    'https://api.bitcore.io/api/BTC/testnet',
-    // 'https://test-insight.bitpay.com/api',
-    // 'http://localhost:32250/btc/testnet',
-    // 'https://test-insight.swaponline.io/insight-api',
-    // 'https://invoices.swaponline.site/proxybitpay-testnet',
-  ],
+  ...testnet,
   ghostscan: 'https://testnet.ghostscan.io/ghost-insight-api',
   nextscan: 'https://explore.next.exchange/#',
-  nextExplorer: 'https://next.swaponline.io/mainnet',
-  nextExplorerCustom: 'https://next.swaponline.io/mainnet',
-  blockcypher: 'https://api.blockcypher.com/v1/btc/test3',
   etherscan: 'https://api-rinkeby.etherscan.io/api',
   etherscanInvoices: 'https://invoices.swaponline.site/proxyetherscan-testnet',
   etherscan_ApiKey: 'GK6YHJ5NMEF67R4FTRNQS2EK3HRBP5VVHW',

@@ -1,11 +1,7 @@
-
 import apiLooper from '../apiLooper'
 import { BigNumber } from 'bignumber.js'
 import * as next from 'bitcoinjs-lib'
-
-// Use front API config
-import { default as TESTNET } from '../../../front/config/testnet/api'
-import { default as MAINNET } from '../../../front/config/testnet/api'
+import { getUtxoApi } from 'common/coins/utxoApi'
 
 const DUST = 546
 
@@ -13,18 +9,14 @@ const DUST = 546
 const getApiNext = (network) => {
   return {
     name: `apiNextMain`,
-    servers: (network === `MAINNET`)
-      ? MAINNET.nextExplorer
-      : TESTNET.nextExplorer
+    servers: getUtxoApi(network).nextExplorer
   }
 }
 
 const getApiCustom = (network) => {
   return {
     name: `apiNextCustom`,
-    servers: (network === `MAINNET`)
-      ? MAINNET.nextExplorerCustom
-      : TESTNET.nextExplorerCustom
+    servers: getUtxoApi(network).nextExplorerCustom
   }
 }
 

@@ -1,3 +1,4 @@
+import { isLegacyUtxoAddress } from 'common/domain/address'
 import typeforce from 'typeforce'
 import constants from '../constants'
 import { ETH_TOKENS } from '../constants/COINS'
@@ -39,9 +40,9 @@ const isCoinAddress = { // TODO: move to front helpers
   [constants.COINS.phi]: isEvmAddress,
   [constants.COINS.fkw]: isEvmAddress,
   [constants.COINS.phpx]: isEvmAddress,
-  [constants.COINS.btc]: (value) => typeof value === 'string' && /^[A-Za-z0-9]{26,35}$/.test(value),
-  [constants.COINS.ghost]: (value) => typeof value === 'string' && /^[A-Za-z0-9]{26,35}$/.test(value),
-  [constants.COINS.next]: (value) => typeof value === 'string' && /^[A-Za-z0-9]{26,35}$/.test(value),
+  [constants.COINS.btc]: isLegacyUtxoAddress,
+  [constants.COINS.ghost]: isLegacyUtxoAddress,
+  [constants.COINS.next]: isLegacyUtxoAddress,
   // [constants.COINS.usdt]: (value) => typeof value === 'string',
 }
 
