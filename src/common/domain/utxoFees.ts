@@ -17,8 +17,8 @@ type FeeSources = {
   sizes: Readonly<Record<string, number>>
   rates: Readonly<Record<Speed, number>>
   hasAdminFee: boolean
-  address: (method?: string) => string | undefined
-  unspents: (address?: string) => Promise<readonly unknown[]>
+  address: (method?: string) => string
+  unspents: (address: string) => Promise<readonly unknown[]>
   remoteRates: () => Promise<unknown>
 }
 
@@ -48,7 +48,7 @@ export function createUtxoFees(sources: FeeSources) {
     }
 
     if (!Number.isSafeInteger(txOut) || txOut <= 0) throw new RangeError('Invalid output count')
-    const inputs = unspents ?? await sources.unspents(address)
+    const inputs = unspents ?? await sources.unspents(address || sources.address(method))
     if (!Array.isArray(inputs)) throw new TypeError('Invalid unspent outputs')
     const txIn = inputs.length
     let inputSize: number = size.P2PKH_IN_SIZE
@@ -66,7 +66,7 @@ export function createUtxoFees(sources: FeeSources) {
   async function estimateFeeValue(options: FeeOptions) {
     const { method, speed, address, fixed, inSatoshis } = options
     const txSize = options.txSize ?? await calculateTxSize({
-      address: fixed ? undefined : address || sources.address(method),
+      address,
       method,
       fixed,
       txOut: sources.hasAdminFee && method === 'send' ? 3 : 2,

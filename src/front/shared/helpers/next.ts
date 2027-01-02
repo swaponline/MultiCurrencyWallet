@@ -1,4 +1,8 @@
-import { walletFees } from './utxoFees'
+import { createUtxoFees } from 'common/domain/utxoFees'
+import defaults from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
+import actions from 'redux/actions'
+import config from './externalConfig'
+import { fetchFeeRates, walletAddress } from './utxoFees'
 
 const networks = {
   mainnet: {
@@ -13,7 +17,14 @@ const networks = {
   },
 }
 
-const { calculateTxSize, estimateFeeRate, estimateFeeValue } = walletFees('next')
+const { calculateTxSize, estimateFeeRate, estimateFeeValue } = createUtxoFees({
+  sizes: defaults.next.size,
+  rates: defaults.next.rate,
+  hasAdminFee: Boolean(config.opts?.fee?.next?.fee),
+  address: method => walletAddress('next', method),
+  unspents: address => actions.next.fetchUnspents(address),
+  remoteRates: () => fetchFeeRates(config.feeRates?.next),
+})
 
 export default {
   calculateTxSize,

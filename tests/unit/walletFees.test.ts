@@ -63,3 +63,19 @@ test('a rate request failure still uses the configured local fee tier', async ()
   provider.mockRejectedValueOnce(new Error('offline'))
   await expect(next.estimateFeeRate({ speed: 'normal' })).resolves.toBe(15000)
 })
+
+test('a direct size read without a supplied address uses the active account for that coin', async () => {
+  await expect(ghost.calculateTxSize()).resolves.toBe(230)
+  await expect(next.calculateTxSize()).resolves.toBe(230)
+  expect(actions.ghost.fetchUnspents).toHaveBeenCalledWith('ghost-fixture')
+  expect(actions.next.fetchUnspents).toHaveBeenCalledWith('next-fixture')
+  expect(provider).not.toHaveBeenCalled()
+})
+
+test('fixed size and supplied inputs avoid reading the current account', async () => {
+  await expect(ghost.calculateTxSize({ method: 'swap', fixed: true })).resolves.toBe(400)
+  await expect(next.calculateTxSize({ unspents: [{}, {}] })).resolves.toBe(379)
+  expect(getState).not.toHaveBeenCalled()
+  expect(actions.ghost.fetchUnspents).not.toHaveBeenCalled()
+  expect(actions.next.fetchUnspents).not.toHaveBeenCalled()
+})

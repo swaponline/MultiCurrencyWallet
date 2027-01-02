@@ -1,28 +1,15 @@
-import { createUtxoFees } from 'common/domain/utxoFees'
-import defaults from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import request from 'common/utils/request'
 import { getState } from 'redux/core'
-import actions from 'redux/actions'
-import config from './externalConfig'
 
-export function walletFees(currency: 'ghost' | 'next') {
-  return createUtxoFees({
-    sizes: defaults[currency].size,
-    rates: defaults[currency].rate,
-    hasAdminFee: Boolean(config?.opts?.fee?.[currency]?.fee),
-    address: method => {
-      const { user } = getState()
-      if (method === 'send_2fa') return user[`${currency}MultisigSMSData`]?.address
-      if (method === 'send_multisig') return user[`${currency}MultisigUserData`]?.address
-      return user[`${currency}Data`]?.address
-    },
-    unspents: async address => {
-      if (!address) throw new Error(`Missing ${currency} wallet address`)
-      return actions[currency].fetchUnspents(address)
-    },
-    remoteRates: async () => {
-      const endpoint = config.feeRates?.[currency]
-      return endpoint ? request.get(endpoint, { cacheResponse: 60_000 }) : undefined
-    },
-  })
+export function walletAddress(currency: 'ghost' | 'next', method?: string): string {
+  const { user } = getState()
+  const suffix = method === 'send_2fa' ? 'MultisigSMSData'
+    : method === 'send_multisig' ? 'MultisigUserData' : 'Data'
+  const address = user[currency + suffix]?.address
+  if (!address) throw new Error(`Missing ${currency} wallet address`)
+  return address
+}
+
+export async function fetchFeeRates(endpoint?: string) {
+  return endpoint ? request.get(endpoint, { cacheResponse: 60_000 }) : undefined
 }
