@@ -82,3 +82,13 @@ test('uses the requested fee tier and falls back when the provider fails or retu
   remoteRates.mockResolvedValue({ high_fee_per_kb: 'NaN' })
   expect(await estimateFeeRate()).toBe(30000)
 })
+
+test('zero overrides and invalid output counts cannot trigger a fallback quote', async () => {
+  const fee = setup()
+  await expect(fee.estimateFeeValue({ txSize: 0 })).rejects.toThrow('Invalid transaction size')
+  await expect(fee.estimateFeeValue({ txSize: 226, feeRate: 0 })).rejects.toThrow('Invalid fee rate')
+  await expect(fee.calculateTxSize({ txOut: -1 })).rejects.toThrow('Invalid output count')
+  await expect(fee.calculateTxSize({ txOut: 1.5 })).rejects.toThrow('Invalid output count')
+  expect(fee.unspents).not.toHaveBeenCalled()
+  expect(fee.remoteRates).not.toHaveBeenCalled()
+})

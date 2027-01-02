@@ -47,7 +47,10 @@ export function createUtxoFees(sources: FeeSources) {
       return defaultSize
     }
 
-    const txIn = (unspents ?? await sources.unspents(address)).length
+    if (!Number.isSafeInteger(txOut) || txOut <= 0) throw new RangeError('Invalid output count')
+    const inputs = unspents ?? await sources.unspents(address)
+    if (!Array.isArray(inputs)) throw new TypeError('Invalid unspent outputs')
+    const txIn = inputs.length
     let inputSize: number = size.P2PKH_IN_SIZE
     if (method === 'send_multisig' || method === 'send_2fa') {
       const input = method === 'send_multisig' ? 'MULTISIG-P2SH-P2WSH:2-2' : 'MULTISIG-P2SH-P2WSH:2-3'
@@ -62,14 +65,14 @@ export function createUtxoFees(sources: FeeSources) {
 
   async function estimateFeeValue(options: FeeOptions) {
     const { method, speed, address, fixed, inSatoshis } = options
-    const txSize = options.txSize || await calculateTxSize({
-      address: address || sources.address(method),
+    const txSize = options.txSize ?? await calculateTxSize({
+      address: fixed ? undefined : address || sources.address(method),
       method,
       fixed,
       txOut: sources.hasAdminFee && method === 'send' ? 3 : 2,
     })
     if (!Number.isSafeInteger(txSize) || txSize <= 0) throw new RangeError('Invalid transaction size')
-    const rate = new BigNumber(options.feeRate || await estimateFeeRate({ speed }))
+    const rate = new BigNumber(options.feeRate ?? await estimateFeeRate({ speed }))
     if (!rate.isFinite() || !rate.gt(0)) throw new RangeError('Invalid fee rate')
     const amount = rate.times(txSize).div(1024).dp(0, BigNumber.ROUND_HALF_EVEN)
     const fee = BigNumber.maximum(size.DUST_SAT, amount)

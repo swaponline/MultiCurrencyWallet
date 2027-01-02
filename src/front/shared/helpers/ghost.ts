@@ -25,8 +25,12 @@ const networks = {
   }
 }
 
+const { calculateTxSize, estimateFeeRate, estimateFeeValue } = walletFees('ghost')
+
 export default {
-  ...walletFees('ghost'),
+  calculateTxSize,
+  estimateFeeRate,
+  estimateFeeValue,
   network: process.env.MAINNET ? networks.mainnet : networks.testnet,
   networks,
 }

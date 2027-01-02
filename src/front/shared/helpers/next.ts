@@ -13,8 +13,12 @@ const networks = {
   },
 }
 
+const { calculateTxSize, estimateFeeRate, estimateFeeValue } = walletFees('next')
+
 export default {
-  ...walletFees('next'),
+  calculateTxSize,
+  estimateFeeRate,
+  estimateFeeValue,
   network: networks.mainnet,
   networks,
 }
