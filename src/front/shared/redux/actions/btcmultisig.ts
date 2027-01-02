@@ -1,3 +1,4 @@
+import { walletView } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
 import { BigNumber } from 'bignumber.js'
@@ -325,7 +326,7 @@ const createWallet = (privateKey, otherOwnerPublicKey) => {
 
   localStorage.setItem(constants.privateKeyNames.btcMultisigOtherOwnerKey, otherOwnerPublicKey)
 
-  window.getBtcMultisigData = () => data
+  window.getBtcMultisigData = () => walletView(data)
   window.getBtcMultisigAddress = () => data.address
 
   reducers.user.setAuthData({ name: 'btcMultisigData', data })
@@ -343,7 +344,7 @@ const login_SMS = (privateKey, otherOwnerPublicKey) => {
   data.isRegistered = (otherOwnerPublicKey instanceof Array && otherOwnerPublicKey.length > 1) ? true : isRegistered
   data.isSmsProtected = true
 
-  window.getBtcSmsData = () => data
+  window.getBtcSmsData = () => walletView(data)
   reducers.user.setAuthData({ name: 'btcMultisigSMSData', data })
 }
 
@@ -360,7 +361,7 @@ const login_PIN = (privateKey, otherOwnerPublicKey) => {
   data.isRegistered = (otherOwnerPublicKey instanceof Array && otherOwnerPublicKey.length > 1) ? true : isRegistered
   data.isPinProtected = true
 
-  window.getBtcPinData = () => data
+  window.getBtcPinData = () => walletView(data)
   reducers.user.setAuthData({ name: 'btcMultisigPinData', data })
 }
 

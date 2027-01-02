@@ -1,3 +1,4 @@
+import { walletView } from 'common/domain/walletSelection'
 import BigInteger from 'bigi'
 
 import { BigNumber } from 'bignumber.js'
@@ -111,7 +112,7 @@ const login = (
   }
 
   window.getGhostAddress = () => data.address
-  window.getGhostData = () => data
+  window.getGhostData = () => walletView(data)
 
   reducers.user.setAuthData({ name: 'ghostData', data })
 
