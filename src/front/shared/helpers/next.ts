@@ -1,10 +1,9 @@
-import { getState } from 'redux/core'
 import actions from 'redux/actions'
 import config from './externalConfig'
 import DEFAULT_CURRENCY_PARAMETERS from 'common/helpers/constants/DEFAULT_CURRENCY_PARAMETERS'
 import { getGhostNextTxSize } from 'common/domain/utxoSize'
-import request from 'common/utils/request'
-import BigNumber from 'bignumber.js'
+import { estimateWalletFee, fetchFeeRate, walletAddress } from './utxoFees'
+import type { FeeOptions, RateOptions, SizeOptions } from './utxoFees'
 
 const networks = {
   mainnet: {
@@ -17,138 +16,29 @@ const networks = {
     scriptHash: 5,
     wif: 128,
   },
-  /*testnet: {
-    messagePrefix: '\x18Bitcoin Signed Message:\n',
-    bip32: {
-      public: 0xe1427800,
-      private: 0x04889478,
-    },
-    pubKeyHash: 0x4B,
-    scriptHash: 0x89,
-    wif: 0x2e,
-  }*/
 }
 
-
-const hasAdminFee = (
-  config
-    && config.opts
-    && config.opts.fee
-    && config.opts.fee.next
-    && config.opts.fee.next.fee
-) ? config.opts.fee.next : false
-
-/*const network = process.env.MAINNET
-  ? networks.mainnet
-  : networks.testnet*/
+const hasAdminFee = Boolean(config.opts?.fee?.next?.fee)
 const network = networks.mainnet
-
-const DUST = 546 // description in ./btc.ts
-
-type SizeOptions = {
-  method?: string
-  unspents?: readonly unknown[]
-  address?: string
-  txOut?: number
-  fixed?: boolean | string
-}
 
 const calculateTxSize = async ({ unspents, address, txOut = 2, method = 'send', fixed }: SizeOptions = {}) => {
   const defaultSize = DEFAULT_CURRENCY_PARAMETERS.next.size[method]
   if (fixed) {
-    if (!defaultSize) throw new Error(`No fixed transaction size for ${method}`)
+    if (!Number.isSafeInteger(defaultSize) || defaultSize <= 0) {
+      throw new Error(`No fixed transaction size for ${method}`)
+    }
     return defaultSize
   }
-  const inputs = unspents ?? await actions.next.fetchUnspents(address)
+  const inputs = unspents ?? await actions.next.fetchUnspents(address || walletAddress('next', method))
   if (!Array.isArray(inputs)) throw new TypeError('Invalid unspent outputs')
-  return getGhostNextTxSize({ method, txIn: inputs.length, txOut, defaultSize, hasAdminFee: Boolean(hasAdminFee) })
+  return getGhostNextTxSize({ method, txIn: inputs.length, txOut, defaultSize, hasAdminFee })
 }
 
-type EstimateFeeValueOptions = {
-  method?: string
-  speed: 'fast' | 'normal' | 'slow'
-  feeRate?: number
-  inSatoshis?: boolean
-  address?: string
-  txSize?: number
-  fixed?: string
-}
+const estimateFeeRate = ({ speed = 'fast' }: RateOptions = {}) =>
+  fetchFeeRate(config.feeRates?.next, speed, DEFAULT_CURRENCY_PARAMETERS.next.rate[speed])
 
-const estimateFeeValue = async (options: EstimateFeeValueOptions) => {
-  let { feeRate, inSatoshis, speed, address, txSize, fixed, method } = options
-  const {
-    user: {
-      nextData,
-      nextMultisigSMSData,
-      nextMultisigUserData,
-    },
-  } = getState()
-
-  const txOut = hasAdminFee
-    ? method === 'send'
-      ? 3
-      : 2
-    : 2
-
-  if (!address) {
-    address = nextData.address
-    //@ts-ignore
-    if (method === 'send_2fa') address = nextMultisigSMS
-    if (method === 'send_multisig') address = nextMultisigUserData.address
-  }
-
-  txSize = txSize || await calculateTxSize({ address, fixed, method, txOut })
-  feeRate = feeRate || await estimateFeeRate({ speed })
-
-  const calculatedFeeValue = BigNumber.maximum(
-    DUST,
-    //@ts-ignore: strictNullChecks
-    new BigNumber(feeRate)
-      //@ts-ignore: strictNullChecks
-      .multipliedBy(txSize)
-      .div(1024) // divide by one kilobyte
-      .dp(0, BigNumber.ROUND_HALF_EVEN),
-  )
-
-  const finalFeeValue = inSatoshis
-    ? calculatedFeeValue.toString()
-    : calculatedFeeValue.multipliedBy(1e-8).toString()
-
-  console.log(`Next withdraw fee speed(${speed}) method (${method}) ${finalFeeValue}`)
-  return finalFeeValue
-}
-
-const estimateFeeRate = async ({ speed = 'fast' } = {}) => {
-  const link = config.feeRates.next
-  const defaultRate = DEFAULT_CURRENCY_PARAMETERS.next.rate
-
-  if (!link) {
-    return defaultRate[speed]
-  }
-
-  let apiResult
-
-  try {
-    apiResult = await request.get(link, { cacheResponse: 60000 })
-  } catch (err) {
-    console.error(`EstimateFeeRate: ${err.message}`)
-    return defaultRate[speed]
-  }
-
-  const apiSpeeds = {
-    slow: 'low_fee_per_kb',
-    normal: 'medium_fee_per_kb',
-    fast: 'high_fee_per_kb',
-  }
-
-
-  const apiSpeed = apiSpeeds[speed] || apiSpeeds.normal
-  const apiRate = new BigNumber(apiResult[apiSpeed])
-
-  return apiRate.isGreaterThanOrEqualTo(DUST)
-    ? apiRate.toString()
-    : defaultRate[speed]
-}
+const estimateFeeValue = (options: FeeOptions) =>
+  estimateWalletFee(options, { hasAdminFee, calculateTxSize, estimateFeeRate })
 
 export default {
   calculateTxSize,
