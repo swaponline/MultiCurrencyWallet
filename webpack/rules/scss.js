@@ -1,15 +1,9 @@
 import config from 'app-config'
 import autoprefixer from 'autoprefixer'
 
-
-const compile         = config.env === 'development' ? 'sourceMap' : 'minimize'
-const localIdentName  = config.env === 'development' ? '[local]__[hash:base64:3]' : '[hash:base64:6]'
-
-const isWidgetBuild = config && config.isWidget
-const _sccsDefaultConfig = '@import "./scss/config/index.scss";'
-const _sccsWidgetConfig = '@import "./scss/config/widget.scss";'
-const _sccsConfig = (isWidgetBuild) ? _sccsWidgetConfig : _sccsDefaultConfig
-
+const scssConfig = config.isWidget
+  ? '@use "scss/config/widget.scss" as *;'
+  : '@use "scss/config/index.scss" as *;'
 
 export default [
   {
@@ -52,9 +46,9 @@ export default [
         loader: 'sass-loader',
         options: {
           sourceMap: true,
-          additionalData: _sccsConfig,
-          sassOptions:{
-            includePaths: [
+          additionalData: scssConfig,
+          sassOptions: {
+            loadPaths: [
               config.paths.base('node_modules'),
               config.paths.front('shared'),
               config.paths.front('client'),
