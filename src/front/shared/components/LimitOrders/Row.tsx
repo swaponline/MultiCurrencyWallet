@@ -25,7 +25,7 @@ function debounce(callback, ms) {
 }
 
 function Row(props) {
-  const { chainId, getTokenWallet, order, orderIndex, cancelOrder, baseCurrency } = props
+  const { chainId, getTokenWallet, order, cancelOrder, baseCurrency } = props
   const {
     data,
     makerRate,
@@ -105,7 +105,6 @@ function Row(props) {
     cancelOrder({
       makerWallet,
       takerWallet,
-      orderIndex,
       order,
       onComplete: () => setPending(false),
     })
