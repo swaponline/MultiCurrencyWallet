@@ -155,7 +155,8 @@ function LimitOrders(props) {
   const fetchAllOrders = async () => {
     const { takerWallet, makerWallet } = getCurrentWallets()
 
-    return await actions.oneinch.fetchAllOrders({
+    if (!makerWallet || !takerWallet) return []
+    return actions.oneinch.fetchAllOrders({
       chainId: displayedChainId,
       page: 1,
       pageItems: 20,
@@ -167,7 +168,8 @@ function LimitOrders(props) {
   const fetchUserOrders = async () => {
     const { takerWallet, makerWallet } = getCurrentWallets(true)
 
-    return await actions.oneinch.fetchOwnerOrders({
+    if (!makerWallet || !takerWallet || !makerWallet.address) return []
+    return actions.oneinch.fetchOwnerOrders({
       chainId: displayedChainId,
       owner: makerWallet.address,
       makerAsset: makerWallet.contractAddress,
@@ -206,6 +208,7 @@ function LimitOrders(props) {
   const fetchMakerOrders = async (address) => {
     const { takerWallet, makerWallet } = getCurrentWallets()
 
+    if (!makerWallet || !takerWallet) return setAllOrders([])
     const orders = await actions.oneinch.fetchOwnerOrders({
       chainId: displayedChainId,
       owner: address,

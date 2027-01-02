@@ -163,6 +163,10 @@ export default class AddOffer extends Component<any, any> {
 
   checkBalance = async (sellCurrency) => {
     const sellWallet = actions.core.getWallet({ currency: sellCurrency })
+    if (!sellWallet || !sellWallet.address) {
+      this.setState({ balance: '0' })
+      return
+    }
     let balance = new BigNumber(
       await actions.core.fetchWalletBalance(sellWallet)
     )

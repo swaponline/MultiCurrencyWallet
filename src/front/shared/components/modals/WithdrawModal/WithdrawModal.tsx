@@ -1,4 +1,5 @@
 import React from 'react'
+import { sameAddress, samePaymentWallet } from 'common/domain/walletSelection'
 import cx from 'classnames'
 import cssModules from 'react-css-modules'
 import actions from 'redux/actions'
@@ -158,6 +159,9 @@ type WithdrawModalState = {
 @cssModules(styles, { allowMultiple: true })
 class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalState> {
   mounted = true
+  private submitting = false
+  private completed = false
+  private sent?: { txId: string, address: string, invoiceId?: string }
 
   btcFeeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -177,10 +181,10 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
     } = selectedCurrency
 
     const currentDecimals = constants.tokenDecimals[getCurrencyKey(currency, true).toLowerCase()]
-    const selectedItem = actions.user.getWithdrawWallet(
+    const selectedItem: IUniversalObj = actions.user.getWithdrawWallet(
       itemCurrency?.tokenKey || currency,
       walletAddressOwner,
-    )
+    ) || {}
 
     const usedAdminFee = adminFee.isEnabled(itemCurrency?.tokenKey || currency)
 
@@ -252,6 +256,10 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
   }
 
   componentDidMount() {
+    if (!this.state.selectedItem.address) {
+      this.handleHaveNotAvailableWallet(user.filterUserCurrencyData(actions.core.getWallets()))
+      return
+    }
     this.setCommissions()
     feedback.withdraw.entered()
   }
@@ -507,8 +515,19 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
   }
 
   handleSubmit = async () => {
-    feedback.withdraw.started()
+    if (!this.mounted || this.completed || this.submitting || this.state.isShipped) return
+    this.submitting = true
+    try {
+      await this.submitPayment()
+    } catch (error) {
+      this.reportError(error)
+      if (this.mounted) this.setState({ isShipped: false })
+    } finally {
+      this.submitting = false
+    }
+  }
 
+  private submitPayment = async () => {
     const {
       address: to,
       amount,
@@ -520,25 +539,37 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
     } = this.state
 
     const {
-      data: { currency, address, invoice, onReady },
+      data: { currency, address, invoice, onReady, itemCurrency },
       name,
     } = this.props
 
-    this.setState(() => ({
-      isShipped: true,
-    }))
+    if (this.sent && (!invoice || this.sent.invoiceId !== invoice.id ||
+        this.sent.address !== address || this.sent.txId !== ownTx)) return
+
+    if (!(invoice && ownTx)) {
+      const current = actions.user.getWithdrawWallet(itemCurrency?.tokenKey || currency, address)
+      if (!current || !sameAddress(address, selectedItem.address) || !samePaymentWallet(selectedItem, current)) {
+        this.handleHaveNotAvailableWallet([])
+        return
+      }
+    }
+    feedback.withdraw.started()
+    this.setState({ isShipped: true })
 
     const sendOptions = {
       from: address,
       to,
       amount,
       speed: 'fast',
-      name: selectedItem.isToken ? currency.toLowerCase() : '',
+      name: selectedItem.isToken ? selectedItem.tokenKey || currency.toLowerCase() : '',
       feeValue: selectedItem.isBTC && fees.miner,
     }
 
     if (invoice && ownTx) {
-      await actions.invoices.markInvoice(invoice.id, 'ready', ownTx, address)
+      if (!await actions.invoices.markInvoice(invoice.id, 'ready', ownTx, address)) {
+        throw new Error('Could not link the transaction to this invoice')
+      }
+      this.completed = true
 
       actions.notifications.show(constants.notifications.SuccessWithdraw, {
         amount,
@@ -547,7 +578,7 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
       })
       this.setState(() => ({ isShipped: false }))
       actions.modals.close(name)
-      if (onReady instanceof Function) {
+      if (typeof onReady === 'function') {
         onReady()
       }
       return
@@ -570,94 +601,31 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
       return
     }
 
-    await actions[reduxActionName]
-      .send(sendOptions)
-      .then(async (txRaw) => {
-        actions[reduxActionName].getBalance(currency)
+    const txRaw = await actions[reduxActionName].send(sendOptions)
+    if (txRaw instanceof Error) throw txRaw
+    const asset = selectedItem.tokenKey || selectedItem.currency
+    const txId = typeof txRaw === 'string' ? txRaw : txRaw?.transactionHash || helpers.transactions.getInfo(asset, txRaw).tx
+    if (typeof txId !== 'string' || !txId.trim()) throw new Error('Provider did not return a transaction ID')
 
-        if (invoice) {
-          await actions.invoices.markInvoice(invoice.id, 'ready', txRaw, address)
-        }
+    // A broadcast transfer must not be sent again if saving its invoice or local history fails.
+    this.sent = { txId, address, invoiceId: invoice?.id }
+    if (invoice && this.mounted) this.setState({ ownTx: txId })
+    actions[reduxActionName].getBalance(currency)
+    if (invoice && !await actions.invoices.markInvoice(invoice.id, 'ready', txId, address)) {
+      throw new Error('Transfer sent. Could not link the transaction to this invoice')
+    }
 
-        if (this.mounted) {
-          this.setState(() => ({
-            isShipped: false,
-          }))
-        }
-
-        if (onReady instanceof Function) {
-          onReady()
-        }
-
-        // Redirect to tx
-        const txInfo = helpers.transactions.getInfo(
-          (selectedItem.tokenKey)
-            ? selectedItem.tokenKey
-            : selectedItem.currency,
-          txRaw,
-        )
-        const { tx: txId } = txInfo
-
-        // Сохраняем транзакцию в кеш
-        const txInfoCache = {
-          amount,
-          senderAddress: address,
-          receiverAddress: to,
-          confirmed: false,
-          adminFee: fees.adminFeeSize,
-        }
-
-        lsDataCache.push({
-          key: `TxInfo_${currency.toLowerCase()}_${txId}`,
-          time: 3600,
-          data: txInfoCache,
-        })
-        feedback.withdraw.finished()
-
-        if (comment) {
-          actions.comments.setComment({
-            key: txId,
-            comment,
-          })
-        }
-
-        const { tokenKey, currency: selectedCurrency } = selectedItem
-        const txInfoUrl = helpers.transactions.getTxRouter(tokenKey || selectedCurrency, txId)
-
-        routing.redirectTo(txInfoUrl)
-      })
-      .then(() => {
-        actions.modals.close(name)
-      })
-      .catch((error) => {
-        const { selectedItem } = this.state
-        const errorText = error.res ? error.res.text : ''
-        const customError = {
-          name: {
-            id: 'Withdraw218',
-            defaultMessage: 'Withdrawal error',
-          },
-          message: {
-            id: 'ErrorNotification12',
-            defaultMessage: 'Oops, looks like something went wrong!',
-          },
-        }
-
-        if (/insufficient priority|bad-txns-inputs-duplicate/.test(errorText)) {
-          customError.message = {
-            id: 'Withdraw232',
-            defaultMessage: 'There is not enough confirmation of the last transaction. Try later.',
-          }
-        }
-
-        this.reportError(error, `selected item: ${selectedItem.fullName} | custom message: ${customError.message.defaultMessage}`)
-
-        if (this.mounted) {
-          this.setState(() => ({
-            isShipped: false,
-          }))
-        }
-      })
+    this.completed = true
+    lsDataCache.push({
+      key: `TxInfo_${currency.toLowerCase()}_${txId}`,
+      time: 3600,
+      data: { amount, senderAddress: address, receiverAddress: to, confirmed: false, adminFee: fees.adminFeeSize },
+    })
+    feedback.withdraw.finished()
+    if (comment) actions.comments.setComment({ key: txId, comment })
+    if (typeof onReady === 'function') onReady()
+    routing.redirectTo(helpers.transactions.getTxRouter(asset, txId))
+    actions.modals.close(name)
   }
 
   addressIsCorrect() {
@@ -894,7 +862,9 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
       : new BigNumber(amount).plus(fees.total).isGreaterThan(balances.balance)
 
     const isDisabled = (
-      !+amount
+      !selectedItem.address
+      || !!this.sent
+      || !+amount
       || isShipped
       || !!ownTx
       || !this.addressIsCorrect()
@@ -1206,6 +1176,7 @@ class WithdrawModal extends React.Component<WithdrawModalProps, WithdrawModalSta
               <div styleName="group">
                 <Input
                   styleName="input"
+                  readOnly={!!this.sent}
                   valueLink={linked.ownTx}
                   placeholder={`${intl.formatMessage(labels.ownTxPlaceholder)}`}
                 />

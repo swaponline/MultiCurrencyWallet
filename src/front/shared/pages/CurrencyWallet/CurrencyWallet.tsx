@@ -416,11 +416,11 @@ console.log('>>> standard, tokenKey', standard, tokenKey)
   }
 
   handleInvoice = () => {
-    const { currency, address } = this.state
+    const { currency, address, tokenKey } = this.state
 
     actions.modals.open(constants.modals.InvoiceModal, {
-      currency: currency.toUpperCase(),
-      toAddress: address,
+      currency: (tokenKey || currency).toUpperCase(),
+      address,
     })
   }
 

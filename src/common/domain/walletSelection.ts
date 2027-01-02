@@ -4,6 +4,28 @@ export function sameAddress(a?: string, b?: string) {
   return a === b || (/^0x[0-9a-f]{40}$/i.test(a) && a.toLowerCase() === b.toLowerCase())
 }
 
+type PaymentWallet = {
+  address?: string
+  currency?: string
+  contractAddress?: string
+  tokenKey?: string
+  decimals?: number | string
+  standard?: string
+  isMetamask?: boolean
+  isToken?: boolean
+}
+
+// A balance refresh is allowed. Replacing the signer or the asset requires a new form.
+export function samePaymentWallet(selected: PaymentWallet, current: PaymentWallet) {
+  return !!selected.currency && selected.currency === current.currency &&
+    sameAddress(selected.address, current.address) &&
+    selected.tokenKey === current.tokenKey && selected.standard === current.standard &&
+    selected.decimals === current.decimals && !!selected.isToken === !!current.isToken &&
+    !!selected.isMetamask === !!current.isMetamask &&
+    (selected.contractAddress === current.contractAddress ||
+      sameAddress(selected.contractAddress, current.contractAddress))
+}
+
 // Browser consumers only need wallet identity, balances and display metadata.
 // Opt new fields in explicitly so store credentials and signing functions stay private.
 const walletFields = new Set([
