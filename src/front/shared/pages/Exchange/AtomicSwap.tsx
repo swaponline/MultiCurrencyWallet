@@ -124,7 +124,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     fees: getPairFees,
     balance: async currency => {
       const wallet = actions.core.getWallet({ currency })
-      return wallet?.address ? actions.core.fetchWalletBalance(wallet) : 0
+      return wallet && wallet.address ? actions.core.fetchWalletBalance(wallet) : 0
     },
     rate: currency => this.fetchFiatExRate(currency),
   })
@@ -602,6 +602,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { sellCurrency, buyCurrency, amount, fromType, isSilentError } = checkParams
     const buyWallet = actions.core.getWallet({ currency: buyCurrency })
     const sellWallet = actions.core.getWallet({ currency: sellCurrency })
+    if (!sellWallet || !buyWallet) return false
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
@@ -657,7 +658,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
 
     if (!balanceIsOk) {
-      const { address } = actions.core.getWallet({ currency: sellCurrency })
+      const { address } = sellWallet
       const {
         sell: {
           fee: sellFee,
@@ -737,7 +738,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     this.checkingOrder = true
     try {
       const exists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
-      if (!this._mounted) return
+      if (!this._mounted || exists === null) return
       const current = this.state
       if (
         current.orderId !== orderId || current.peer !== selected.peer ||
@@ -833,6 +834,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     const sellWallet = actions.core.getWallet({ currency: haveCurrency })
     const buyWallet = actions.core.getWallet({ currency: getCurrency })
+    if (!sellWallet || !buyWallet) return null
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
