@@ -10,7 +10,8 @@ import * as mnemonicUtils from 'common/utils/mnemonic'
 import typeforce from 'swap.app/util/typeforce'
 import externalConfig from 'helpers/externalConfig'
 import metamask from 'helpers/metamask'
-import { feedback, constants, cacheStorageGet, cacheStorageSet, apiLooper } from 'helpers'
+import { feedback, constants, apiLooper } from 'helpers'
+import { nativeBalanceKey, readEvmBalance } from 'helpers/evmBalance'
 
 // get to contracts txs info
 import InputDataDecoder from 'ethereum-input-data-decoder'
@@ -204,38 +205,22 @@ class EthLikeAction {
     return data.privateKey
   }
 
-  getBalance = (): Promise<number | undefined> => {
-    const address = metamask.isEnabled() && metamask.isConnected()
-      ? metamask.getAddress()
-      : getState().user[`${this.tickerKey}Data`]?.address
+  getBalance = async (): Promise<number | undefined> => {
+    const name = `${this.tickerKey}Data`
+    const connected = () => metamask.isEnabled() && metamask.isConnected()
+    const activeAddress = () => connected() ? metamask.getAddress() : getState().user[name]?.address
+    const address = activeAddress()
+    if (!address) return
 
-    // QuickSwap can mount before an internal or connected wallet exists.
-    if (!address) return Promise.resolve(undefined)
-
-    const balanceInCache = cacheStorageGet('currencyBalances', `${this.tickerKey}_${address}`)
-
-    if (balanceInCache !== false) {
-      reducers.user.setBalance({
-        name: `${this.tickerKey}Data`,
-        amount: balanceInCache,
-      })
-      return balanceInCache
-    }
-
-    return this.fetchBalance(address)
-      .then((balance) => {
-        cacheStorageSet('currencyBalances', `${this.tickerKey}_${address}`, balance, 30)
-        reducers.user.setBalance({
-          name: `${this.tickerKey}Data`,
-          amount: balance,
-        })
-        return balance
-      })
-      .catch((error) => {
-        console.error(error)
-        reducers.user.setBalanceError({ name: `${this.tickerKey}Data` })
-        return 0
-      })
+    const walletChain = () => connected() ? metamask.getChainId() : undefined
+    const network = { chainId: Number(this.chainId), walletChainId: walletChain() }
+    return readEvmBalance({
+      key: nativeBalanceKey(network, this.tickerKey, address),
+      fetch: () => this.fetchBalance(address),
+      isCurrent: () => activeAddress() === address && walletChain() === network.walletChainId,
+      onBalance: amount => reducers.user.setBalance({ name, amount }),
+      onError: () => reducers.user.setBalanceError({ name }),
+    })
   }
 
   getAllMyAddresses = () => {

@@ -11,7 +11,8 @@ import EVM_CONTRACTS_ABI from 'common/helpers/constants/EVM_CONTRACTS_ABI'
 import TOKEN_STANDARDS, { EXISTING_STANDARDS } from 'helpers/constants/TOKEN_STANDARDS'
 import ethLikeHelper from 'helpers/ethLikeHelper'
 import erc20Like from 'helpers/erc20Like'
-import { apiLooper, constants, cacheStorageGet, cacheStorageSet, feedback } from 'helpers'
+import { apiLooper, constants, feedback } from 'helpers'
+import { readEvmBalance, tokenBalanceKey } from 'helpers/evmBalance'
 import externalConfig from 'helpers/externalConfig'
 import metamask from 'helpers/metamask'
 import getCoinInfo from 'common/coins/getCoinInfo'
@@ -157,51 +158,46 @@ class Erc20LikeAction {
     return `${this.explorerLink}/tx/${tx}`
   }
 
-  getBalance = async (tokenName, ownAddress = null) => {
-    if (tokenName === undefined) return
+  private getTokenKey(name: string) {
+    const { blockchain } = getCoinInfo(name)
+    return blockchain ? name.toLowerCase() : `{${this.currencyKey}}${name.toLowerCase()}`
+  }
 
-    const {
-      address: ownerAddress,
-      contractAddress,
-      decimals,
-      name,
-      tokenKey
-    } = this.returnTokenInfo(tokenName)
+  getBalance = async (tokenName: string, ownAddress?: string | null) => {
+    if (!tokenName) return
+    const tokenKey = this.getTokenKey(tokenName)
+    const currentToken = () => getState().user.tokensData?.[tokenKey]
+    const networkMatches = () => !metamask.isConnected() || metamask.isAvailableNetworkByCurrency(tokenKey)
+    const activeAddress = () => metamask.isConnected() ? metamask.getAddress() : currentToken()?.address
+    const token = currentToken()
+    if (!token?.contractAddress || !networkMatches()) return
 
-    if(metamask.isConnected() && !metamask.isAvailableNetworkByCurrency(tokenKey)) return
-
-    const address = (ownAddress) ? ownAddress : metamask.isConnected() ? metamask.getAddress() : ownerAddress
+    const { name, contractAddress, decimals } = token
+    const address = ownAddress || activeAddress()
     if (!address) return
 
-    const balanceInCache = cacheStorageGet('currencyBalances', `token_${tokenKey}_${address}`)
-
-    if (balanceInCache !== false) {
-      reducers.user.setTokenBalance({
-        baseCurrency: this.currencyKey,
-        name,
-        amount: balanceInCache,
-      })
-      return balanceInCache
+    const baseCurrency = this.currencyKey
+    const walletChain = () => metamask.isConnected() ? metamask.getChainId() : undefined
+    const network = {
+      chainId: externalConfig.evmNetworks[this.currency].networkVersion,
+      walletChainId: walletChain(),
     }
-
-    try {
-      const amount = await this.fetchBalance(address, contractAddress, decimals)
-      reducers.user.setTokenBalance({
-        baseCurrency: this.currencyKey,
-        name,
-        amount,
-      })
-      cacheStorageSet('currencyBalances', `token_${tokenKey}_${address}`, amount, 30)
-
-      return amount
-    } catch (error) {
-      console.error(error)
-
-      reducers.user.setTokenBalanceError({
-        baseCurrency: this.currencyKey,
-        name,
-      })
-    }
+    return readEvmBalance({
+      key: tokenBalanceKey(network, tokenKey, address, contractAddress, decimals),
+      fetch: () => this.fetchBalance(address, contractAddress, decimals),
+      isCurrent: () => {
+        const current = currentToken()
+        return networkMatches() && walletChain() === network.walletChainId &&
+          current?.contractAddress === contractAddress &&
+          current.decimals === decimals && (ownAddress || activeAddress()) === address
+      },
+      onBalance: amount => {
+        if (activeAddress() === address) reducers.user.setTokenBalance({ baseCurrency, name, amount })
+      },
+      onError: () => {
+        if (activeAddress() === address) reducers.user.setTokenBalanceError({ baseCurrency, name })
+      },
+    })
   }
 
   getTransaction = (ownAddress, tokenName): Promise<IUniversalObj[]> => {
@@ -656,8 +652,7 @@ class Erc20LikeAction {
 
     try {
       const { user: { tokensData } } = getState()
-      const tokenInfo = getCoinInfo(name)
-      const tokenKey = !tokenInfo.blockchain ? `{${this.currencyKey}}${name.toLowerCase()}` : name.toLowerCase()
+      const tokenKey = this.getTokenKey(name)
 
       const { address, contractAddress, decimals, name: tokenName } = tokensData[tokenKey]
 
