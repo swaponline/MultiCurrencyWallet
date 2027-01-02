@@ -29,6 +29,26 @@ When the checks and the Jest suites under `tests/unit` pass, the PR
 workflow builds mainnet, the mainnet widget and the testnet test bundle.
 Network tests and device checks run separately.
 
+## Check the review size before pushing
+
+Run `npm run check:review-size -- origin/master` to compare your branch with
+its merge base. For a stacked PR, replace `origin/master` with its parent
+branch. You can also pass two commits, base first. Use
+`npm run check:review-size -- --cached` to check staged changes against HEAD
+or append the parent branch to include earlier commits on your branch.
+
+The command reads local Git data. It reports the first cut in any large file
+and warns when the combined review would be skipped. If a cut separates a
+caller from its logic, move a complete change and its tests to a smaller PR.
+
+The pinned review action uses 40 context lines and switches to numbered
+excerpts above 30,000 bytes per file. It skips binary files, invalid UTF-8
+and diffs above 500,000 bytes. It omits lockfiles from the combined pass,
+which has a 120,000 byte limit. Only the first 40 parts run.
+
+Size warnings are advisory. A small diff can still receive a partial review.
+Read the report for the latest commit to confirm actual coverage.
+
 ## Developer Program
 
 To let and motivate anyone JS, React, Typescript developers and QA to contribute in our codebase we pay in SWAP tokens for commits and issues. If you are willing to receive experience in your area see below
