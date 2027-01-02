@@ -592,6 +592,10 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const sellWallet = actions.core.getWallet({ currency: sellCurrency })
     const feeBuyWallet = actions.core.getWallet({ currency: pairFees.buy.coin })
     const feeSellWallet = actions.core.getWallet({ currency: pairFees.sell.coin })
+    if (!buyWallet || !sellWallet || !feeBuyWallet || !feeSellWallet) {
+      this.setState({ isPending: false, balances: {}, haveBalance: false })
+      return
+    }
 
     const balances = {}
     balances[`${buyCurrency.toUpperCase()}`] = await actions.core.fetchWalletBalance(buyWallet)
@@ -765,6 +769,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     const { sellCurrency, buyCurrency, amount, fromType, isSilentError } = checkParams
     const buyWallet = actions.core.getWallet({ currency: buyCurrency })
     const sellWallet = actions.core.getWallet({ currency: sellCurrency })
+    if (!sellWallet || !buyWallet) return false
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
@@ -819,7 +824,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     }
 
     if (!balanceIsOk) {
-      const { address } = actions.core.getWallet({ currency: sellCurrency })
+      const { address } = sellWallet
       const {
         sell: {
           fee: sellFee,
@@ -901,6 +906,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     const isSwapExists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
 
+    if (isSwapExists === null) return false
     if (isSwapExists) {
       actions.notifications.show(
         constants.notifications.ErrorNotification,
@@ -979,6 +985,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     const isSwapExists = await this.checkSwapExists({ haveCurrency, getCurrency, orderId })
 
+    if (isSwapExists === null) return false
     if (isSwapExists) {
       actions.notifications.show(
         constants.notifications.ErrorNotification,
@@ -1007,6 +1014,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
 
     const sellWallet = actions.core.getWallet({ currency: haveCurrency })
     const buyWallet = actions.core.getWallet({ currency: getCurrency })
+    if (!sellWallet || !buyWallet) return null
     const {
       coin: sellCoin,
       blockchain: sellBlockchain,
