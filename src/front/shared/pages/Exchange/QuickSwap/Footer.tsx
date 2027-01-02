@@ -32,6 +32,7 @@ type FooterProps = {
   onInputDataChange: VoidFunction
   finalizeApiSwapData: () => Promise<void>
   closeReview: () => void
+  isCurrentSelection: (snapshot: ComponentState, target?: string) => boolean
   isCurrentReview: (data: ComponentState['swapData']) => boolean
   baseChainWallet: IUniversalObj
 
@@ -62,6 +63,7 @@ function Footer(props: FooterProps) {
     onInputDataChange,
     finalizeApiSwapData,
     closeReview,
+    isCurrentSelection,
     isCurrentReview,
     useUniSwapV3,
     hasUniSwapV3,
@@ -97,7 +99,20 @@ function Footer(props: FooterProps) {
 
   const submitting = useRef(false)
 
-  const approve = async (direction) => {
+  // The account or amount can change before a retained button handler runs.
+  const submitSelection = async (submit: () => Promise<void>) => {
+    if (submitting.current || !isCurrentSelection(parentState, approvalTarget)) return
+    submitting.current = true
+    try {
+      await submit()
+    } catch (error) {
+      reportError(error)
+    } finally {
+      submitting.current = false
+    }
+  }
+
+  const approve = async (direction: Direction) => {
     if (!approvalTarget) return reportError(new Error('Missing approval target'))
 
     let wallet = fromWallet
@@ -317,7 +332,7 @@ function Footer(props: FooterProps) {
   const doNotMakeApiRequest = isApiRequestBlocking()
 
   const commonBlockReasons =
-    isPending ||
+    isPending || (isSourceMode && !parentState.sourceChecked) ||
     (blockReason !== BlockReasons.NotApproved &&
       !!error &&
       !error.message?.match('transfer amount exceeds allowance'))
@@ -341,7 +356,7 @@ function Footer(props: FooterProps) {
     !commonBlockReasons && (!needApproveA || isWrapUnwrap) && !insufficientBalanceA && formFilled
 
   const addLiquidityIsAvailable =
-    !commonBlockReasons && !needApproveA && !needApproveB && !insufficientBalanceB && formFilled
+    !commonBlockReasons && !needApproveA && !needApproveB && !insufficientBalanceA && !insufficientBalanceB && formFilled
 
   return (
     <div styleName="footer">
@@ -367,7 +382,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!approveAIsAvailable || approvingDoesNotMakeSense}
-          onClick={() => approve(Direction.Spend)}
+          onClick={() => submitSelection(() => approve(Direction.Spend))}
           fullWidth
           brand
         >
@@ -381,7 +396,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!approveBIsAvailable || approvingDoesNotMakeSense}
-          onClick={() => approve(Direction.Receive)}
+          onClick={() => submitSelection(() => approve(Direction.Receive))}
           fullWidth
           brand
         >
@@ -392,7 +407,7 @@ function Footer(props: FooterProps) {
           />
         </Button>
       ) : !isSourceMode ? (
-        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={finalizeApiSwapData} brand>
+        <Button pending={isPending} disabled={!apiSwapIsAvailable} onClick={() => submitSelection(finalizeApiSwapData)} brand>
           <FormattedMessage id="reviewSwap" defaultMessage="Review swap" />
         </Button>
       ) : sourceAction === Actions.Swap ? (
@@ -401,7 +416,7 @@ function Footer(props: FooterProps) {
             <Button
               pending={isPending}
               disabled={!directSwapIsAvailable}
-              onClick={handleWrap}
+              onClick={() => submitSelection(handleWrap)}
               brand
             >
               {isWrappedTokenA
@@ -410,7 +425,7 @@ function Footer(props: FooterProps) {
               }
             </Button>
           ) : (
-            <Button pending={isPending} disabled={!directSwapIsAvailable} onClick={directSwap} brand>
+            <Button pending={isPending} disabled={!directSwapIsAvailable} onClick={() => submitSelection(directSwap)} brand>
               <FormattedMessage id="swap" defaultMessage="Swap" />
             </Button>
           )}
@@ -419,7 +434,7 @@ function Footer(props: FooterProps) {
         <Button
           pending={isPending}
           disabled={!addLiquidityIsAvailable}
-          onClick={addLiquidity}
+          onClick={() => submitSelection(addLiquidity)}
           brand
         >
           <FormattedMessage id="addLiquidity" defaultMessage="Add liquidity" />

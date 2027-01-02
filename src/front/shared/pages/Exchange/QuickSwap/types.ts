@@ -89,6 +89,7 @@ export type ComponentState = SwapInfo & {
   isSourceMode: boolean
   onlyAggregator: boolean
   onlySource: boolean
+  sourceChecked: boolean
   needApproveA: boolean
   needApproveB: boolean
   spendedCurrency: CurrencyMenuItem
