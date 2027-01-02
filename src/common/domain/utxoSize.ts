@@ -1,0 +1,65 @@
+import size from './transactionSizes'
+
+type Counts = Readonly<Record<string, number>>
+
+// Script weights are in weight units. Shared by BTC, GHOST and NEXT estimates.
+const inputs: Counts = {
+  'MULTISIG-P2SH': size.MULTISIG_P2SH_IN_SIZE * 4,
+  'MULTISIG-P2WSH': size.MULTISIG_P2WSH_IN_SIZE + 41 * 4,
+  'MULTISIG-P2SH-P2WSH': size.MULTISIG_P2SH_P2WSH_IN_SIZE + 76 * 4,
+  'P2PKH': size.P2PKH_IN_SIZE * 4,
+  'P2WPKH': size.P2WPKH_IN_SIZE + 41 * 4,
+  'P2SH-P2WPKH': size.P2SH_P2WPKH_IN_SIZE + 64 * 4,
+}
+
+const outputs: Counts = {
+  P2SH: size.P2SH_OUT_SIZE * 4,
+  P2PKH: size.P2PKH_OUT_SIZE * 4,
+  P2WPKH: size.P2WPKH_OUT_SIZE * 4,
+  P2WSH: size.P2WSH_OUT_SIZE * 4,
+}
+
+function checkCount(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('value out of range')
+}
+
+function varIntLength(n: number) {
+  checkCount(n)
+  if (n < 0xfd) return 1
+  if (n <= 0xffff) return 3
+  return n <= 0xffffffff ? 5 : 9
+}
+
+function inputWeight(key: string) {
+  if (!key.startsWith('MULTISIG')) return inputs[key]
+  const [type, counts, extra] = key.split(':')
+  if (!counts || extra !== undefined || !/^\d+-\d+$/.test(counts)) throw new Error(`invalid input: ${key}`)
+  const [required, total] = counts.split('-').map(Number)
+  const multiplier = type === 'MULTISIG-P2SH' ? 4 : 1
+  return inputs[type] + (73 * required + 34 * total) * multiplier
+}
+
+export function getByteCount(inputCounts: Counts, outputCounts: Counts): number {
+  let totalWeight = 8 * 4
+  let inputCount = 0
+  let outputCount = 0
+  let hasWitness = false
+  for (const [type, n] of Object.entries(inputCounts)) {
+    checkCount(n)
+    const weight = inputWeight(type)
+    if (!Number.isFinite(weight)) throw new Error(`invalid input: ${type}`)
+    totalWeight += weight * n
+    inputCount += n
+    if (type.includes('W')) hasWitness = true
+  }
+  for (const [type, n] of Object.entries(outputCounts)) {
+    checkCount(n)
+    const weight = outputs[type]
+    if (!Number.isFinite(weight)) throw new Error(`invalid output: ${type}`)
+    totalWeight += weight * n
+    outputCount += n
+  }
+  if (hasWitness) totalWeight += 2
+  totalWeight += (varIntLength(inputCount) + varIntLength(outputCount)) * 4
+  return Math.ceil(totalWeight / 4)
+}
