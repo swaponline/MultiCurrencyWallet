@@ -14,16 +14,20 @@ rejected promise without opening an RPC connection.
 | `src/bot` | Bot, core and common | Market maker configuration and order handling |
 
 Run `npm run check:pr` from the repository root with dependencies installed.
-It checks static imports, type-checks the domain without browser or Node
-globals, then runs the Jest suites under `tests/unit`. A boundary violation
-names the importing file and line. Move the calculation into the shared
-layer and supply application data at the call site.
+It checks imports and runs two type checks before Jest starts. The first
+checks the domain in strict mode without browser or Node globals. The
+second checks the application and its tests against `tsconfig.json`.
+If an import crosses a boundary, the report names the file and line.
+Move the calculation into the shared layer and supply application data
+at the call site.
 
 For a new rule, add a unit test with representative inputs, the expected
 units, and an unavailable or invalid input if the caller can supply one.
-Use `npm run check:domain` for a quick type check. The PR workflow also
-builds mainnet, the mainnet widget and the testnet test bundle. Network
-tests and device checks run separately.
+Use `npm run check:domain` while working on a rule. Run `npm run check:types`
+to check its callers and test fixtures without building a bundle.
+When the checks and the Jest suites under `tests/unit` pass, the PR
+workflow builds mainnet, the mainnet widget and the testnet test bundle.
+Network tests and device checks run separately.
 
 ## Developer Program
 

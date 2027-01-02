@@ -38,3 +38,26 @@ test('domain code can only import domain modules and decimal arithmetic', () => 
     assert.equal(violations(file, "import '" + name + "'").length, 1, name)
   }
 })
+
+test('resolves Webpack roots, loader requests and paths that re-enter src', () => {
+  const file = 'common/coins/asset.ts'
+  for (const name of [
+    'routes', 'sw-valuelink', 'sw-valuelink/tags', 'app-config/client', 'ownBuffer.js',
+    '../../../src/front/client', '!!raw-loader!shared/pages/Exchange?raw', 'src/front/shared',
+  ]) {
+    const errors = violations(file, "// wallet module\nexport * from '" + name + "'")
+    assert.equal(errors.length, 1, name)
+    assert.match(errors[0], /^src\/common\/coins\/asset\.ts:2 .*\(common -> front\)$/)
+  }
+  assert.deepEqual(violations(file, "import 'redux'; import '../../../src/common/domain/network'"), [])
+})
+
+test('applies the same rules to type queries, import assignments and lazy modules', () => {
+  for (const source of [
+    "type Settings = import('app-config/client').Settings",
+    "import state = require('redux/store')",
+    "const tags = () => import('sw-valuelink/tags')",
+  ]) {
+    assert.equal(violations('core/engine.ts', source).length, 1, source)
+  }
+})

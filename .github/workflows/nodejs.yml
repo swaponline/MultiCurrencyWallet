@@ -32,7 +32,7 @@ jobs:
         uses: bahmutov/npm-install@v1
         with:
           useLockFile: false
-      - name: Check architecture and run unit tests
+      - name: Check architecture, types and unit tests
         run: npm run check:pr
       - name: build mainnet
         run: |

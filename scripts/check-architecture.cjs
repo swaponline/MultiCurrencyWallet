@@ -11,16 +11,36 @@ const layers = {
   bot: ['common', 'core', 'bot'],
 }
 
-function destination(file, name) {
+// Webpack consults these roots before node_modules, including for bare imports.
+// A directory without an index (e.g. shared/redux) does not hide an npm package.
+const frontModules = new Set()
+for (const base of ['client', 'shared', 'local_modules']) {
+  const dir = path.join(root, 'src/front', base)
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (fs.readdirSync(path.join(dir, entry.name)).some(name => /^index\.(jsx?|tsx?)$/.test(name))) {
+        frontModules.add(entry.name)
+      }
+    } else if (/\.(jsx?|tsx?)$/.test(entry.name)) {
+      frontModules.add(entry.name.replace(/\.[^.]+$/, ''))
+      frontModules.add(entry.name)
+    }
+  }
+}
+
+function destination(file, request) {
   const posix = path.posix
-  if (name.startsWith('.')) return posix.join(posix.dirname(file), name)
+  const name = request.slice(request.lastIndexOf('!') + 1).split(/[?#]/)[0]
+  if (name.startsWith('.')) {
+    return posix.join('src', posix.dirname(file), name).replace(/^src\//, '')
+  }
   const paths = compilerOptions.paths
   const prefix = name.split('/')[0]
   const alias = Object.hasOwn(paths, name) ? paths[name] : name.includes('/') && paths[prefix + '/*']
   if (alias) {
     return posix.normalize(alias[0].replace('*', name.slice(prefix.length + 1))).replace(/^src\//, '')
   }
-  // Babel also resolves from src and Webpack searches the shared UI directory.
+  if (frontModules.has(prefix)) return 'front/' + name
   if (/^(routes|styles|assets|hooks)\//.test(name)) return 'front/shared/' + name
   return posix.normalize(name).replace(/^src\//, '')
 }
@@ -44,7 +64,7 @@ function violations(file, source) {
 }
 
 if (require.main === module) {
-  const files = ts.sys.readDirectory(path.join(root, 'src'), ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'],
+  const files = ts.sys.readDirectory(path.join(root, 'src'), ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'],
     ['**/node_modules/**'], Object.keys(layers).map(layer => layer + '/**/*'))
   if (!files.length) throw new Error('No application files found')
   const errors = files.flatMap(file => violations(
