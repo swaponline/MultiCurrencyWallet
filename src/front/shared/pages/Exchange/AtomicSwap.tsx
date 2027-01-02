@@ -969,10 +969,6 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
     this.declineTimer = setTimeout(() => this.setState({ isDeclinedOffer: false }), 7000)
   }
 
-  setAmount = (value: number) => {
-    this.setState({ haveAmount: value })
-  }
-
   refreshOrders = () => {
     this.setOrders()
     this.checkUrl()
@@ -1238,7 +1234,7 @@ class Exchange extends PureComponent<ExchangeProps, ExchangeState> {
               activeFiat={activeFiat}
               currencies={currencies}
               addSelectedItems={addSelectedItems}
-              sendLink={linked.haveAmount.pipe(this.setAmount)}
+              sendLink={linked.haveAmount}
               receiveLink={linked.getAmount}
               sellBalance={this.getBalance(sellCoin)}
               buyBalance={this.getBalance(buyCoin)}

@@ -14,7 +14,7 @@ function deferred<T>() {
 function setup() {
   const read = {
     fees: jest.fn(async () => fees),
-    balance: jest.fn(async (currency: string) => currency === 'BTC' ? 2 : 0),
+    balance: jest.fn(async (currency: string): Promise<number> => currency === 'BTC' ? 2 : 0),
     rate: jest.fn(async () => 10),
   }
   return { read, loader: createQuoteLoader(read), ready: jest.fn(), error: jest.fn() }
